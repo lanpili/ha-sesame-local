@@ -1,0 +1,17 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add SESAME Local",
+        "description": "Paste the SESAME share QR URI. It is processed locally and the original URI is not stored.",
+        "data": {"qr_code": "SESAME share QR URI"}
+      }
+    },
+    "error": {
+      "invalid_qr": "The share QR URI is invalid.",
+      "unsupported_device": "This device model is not supported yet.",
+      "cannot_find_device": "The SESAME device was not found over connectable Bluetooth."
+    },
+    "abort": {"already_configured": "This SESAME device is already configured."}
+  }
+}

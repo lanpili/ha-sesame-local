@@ -1,0 +1,17 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "添加 SESAME 本地连接",
+        "description": "粘贴 SESAME 分享二维码URI。内容只在本地解析，原始URI不会保存。",
+        "data": {"qr_code": "SESAME 分享二维码URI"}
+      }
+    },
+    "error": {
+      "invalid_qr": "分享二维码内容无效。",
+      "unsupported_device": "暂不支持该设备型号。",
+      "cannot_find_device": "未通过可连接的蓝牙发现该SESAME设备。"
+    },
+    "abort": {"already_configured": "该SESAME设备已经配置。"}
+  }
+}

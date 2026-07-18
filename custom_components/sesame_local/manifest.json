@@ -1,0 +1,21 @@
+{
+  "domain": "sesame_local",
+  "name": "SESAME Local",
+  "after_dependencies": ["bluetooth"],
+  "bluetooth": [
+    {
+      "connectable": true,
+      "manufacturer_id": 1370,
+      "service_uuid": "0000fd81-0000-1000-8000-00805f9b34fb"
+    }
+  ],
+  "codeowners": ["@lanpili"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/lanpili/ha-sesame-local",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/lanpili/ha-sesame-local/issues",
+  "requirements": [],
+  "version": "0.1.0-alpha.1"
+}
