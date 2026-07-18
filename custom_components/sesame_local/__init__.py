@@ -10,19 +10,29 @@ from typing import Any
 
 
 async def async_setup_entry(hass: Any, entry: Any) -> bool:
-    from homeassistant.exceptions import ConfigEntryNotReady
+    from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
     from .const import PLATFORMS
-    from .runtime import SesameRuntime, SesameUnavailable
+    from .runtime import SesameAuthenticationFailed, SesameRuntime, SesameUnavailable
 
-    runtime = SesameRuntime(hass, entry)
+    try:
+        runtime = SesameRuntime(hass, entry)
+    except ValueError as err:
+        raise ConfigEntryAuthFailed(str(err)) from err
+
     try:
         await runtime.async_start()
+        entry.runtime_data = runtime
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except SesameAuthenticationFailed as err:
+        await runtime.async_stop()
+        raise ConfigEntryAuthFailed(str(err)) from err
     except SesameUnavailable as err:
         await runtime.async_stop()
         raise ConfigEntryNotReady(str(err)) from err
-    entry.runtime_data = runtime
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:
+        await runtime.async_stop()
+        raise
     return True
 
 

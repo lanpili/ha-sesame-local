@@ -13,7 +13,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN
 from .protocol.state import LockState
-from .runtime import SesameRuntime, SesameUnavailable
+from .runtime import SesameRuntime
 
 
 async def async_setup_entry(
@@ -67,12 +67,12 @@ class SesameLocalLock(LockEntity):
     async def async_lock(self, **kwargs: Any) -> None:
         try:
             await self._runtime.async_lock()
-        except SesameUnavailable as err:
+        except Exception as err:
             raise HomeAssistantError(str(err)) from err
 
     @override
     async def async_unlock(self, **kwargs: Any) -> None:
         try:
             await self._runtime.async_unlock()
-        except SesameUnavailable as err:
+        except Exception as err:
             raise HomeAssistantError(str(err)) from err

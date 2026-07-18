@@ -7,23 +7,24 @@ from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 
-from bleak.backends.device import BLEDevice
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
 
 from .const import SESAME_NOTIFY_UUID, SESAME_WRITE_UUID
+from .protocol.crypto import CryptoError
 from .protocol.models import MechSettings, MechStatus
-from .protocol.session import (
-    ITEM_MECH_SETTINGS,
-    ITEM_MECH_STATUS,
-    SesameSession,
-    SessionState,
-)
+from .protocol.packets import ResultCode
+from .protocol.session import SesameSession, SessionState
+from .protocol.transaction import CommandRejectedError, SessionInvalidError
 
 
 class SesameConnectionError(Exception):
     """Base error for a connection-scoped operation."""
+
+
+class SesameAuthenticationError(SesameConnectionError):
+    """The configured owner secret could not establish an authenticated session."""
 
 
 class TargetNotReachedError(SesameConnectionError):
@@ -67,6 +68,7 @@ class SesameConnectionManager:
         self._client: Any | None = None
         self._session: SesameSession | None = None
         self._remove_status_listener: Callable[[], None] | None = None
+        self._remove_settings_listener: Callable[[], None] | None = None
         self._generation = 0
         self._status_event = asyncio.Event()
         self._transport_error: Exception | None = None
@@ -107,31 +109,40 @@ class SesameConnectionManager:
                 await self._async_disconnect()
 
     async def _async_connect(self) -> None:
-        # Never retain BLEDevice handles between sessions: proxies and adapters may move.
-        ble_device = bluetooth.async_ble_device_from_address(
-            self._hass, self._address, connectable=True
-        )
-        if ble_device is None:
-            raise SesameConnectionError("No connectable Bluetooth path is available")
+        self._generation += 1
+        generation = self._generation
+        self._transport_error = None
+        self._settings = None
+        self._status = None
+        self._status_event.clear()
+        client: Any | None = None
+        last_error: Exception | None = None
 
-        def fresh_ble_device() -> BLEDevice:
-            device = bluetooth.async_ble_device_from_address(
+        def disconnected_callback(
+            disconnected_client: Any, bound_generation: int = generation
+        ) -> None:
+            self._on_disconnected(disconnected_client, bound_generation)
+
+        for _attempt in range(4):
+            # Resolve immediately before every physical attempt. BLE proxies/adapters move.
+            ble_device = bluetooth.async_ble_device_from_address(
                 self._hass, self._address, connectable=True
             )
-            if device is None:
-                raise SesameConnectionError("Bluetooth path disappeared during retry")
-            return device
-
-        self._generation += 1
-        self._transport_error = None
-        client = await establish_connection(
-            BleakClientWithServiceCache,
-            ble_device,
-            self._name,
-            disconnected_callback=self._on_disconnected,
-            max_attempts=4,
-            ble_device_callback=fresh_ble_device,
-        )
+            if ble_device is None:
+                raise SesameConnectionError("No connectable Bluetooth path is available")
+            try:
+                client = await establish_connection(
+                    BleakClientWithServiceCache,
+                    ble_device,
+                    self._name,
+                    disconnected_callback=disconnected_callback,
+                    max_attempts=1,
+                )
+                break
+            except Exception as err:
+                last_error = err
+        if client is None:
+            raise SesameConnectionError("Unable to establish Bluetooth connection") from last_error
         self._client = client
         session = SesameSession(
             self._secret,
@@ -139,29 +150,52 @@ class SesameConnectionManager:
             generation=self._generation,
         )
         self._session = session
-        self._remove_status_listener = session.add_status_listener(self._on_status)
+
+        def status_callback(status: MechStatus) -> None:
+            self._on_status(status, session, generation)
+
+        def settings_callback(settings: MechSettings) -> None:
+            self._on_settings(settings, session, generation)
+
+        def notification_callback(characteristic: Any, data: bytearray) -> None:
+            self._on_notification(characteristic, data, client, session, generation)
+
+        self._remove_status_listener = session.add_status_listener(status_callback)
+        self._remove_settings_listener = session.add_settings_listener(settings_callback)
         try:
-            await client.start_notify(SESAME_NOTIFY_UUID, self._on_notification)
-            await session.authenticate(timeout=self._auth_timeout)
+            await client.start_notify(SESAME_NOTIFY_UUID, notification_callback)
+            async with asyncio.timeout(self._auth_timeout):
+                await session.authenticate(timeout=self._auth_timeout)
+                status, settings = await session.wait_for_initial_state(timeout=self._auth_timeout)
+            self._status = status
+            self._settings = settings
+            self._status_callback(status, settings)
+        except CommandRejectedError as err:
+            await self._async_disconnect()
+            if err.result is ResultCode.INVALID_SIGNATURE:
+                raise SesameAuthenticationError(str(err)) from err
+            raise SesameConnectionError(str(err)) from err
+        except (CryptoError, SessionInvalidError) as err:
+            await self._async_disconnect()
+            raise SesameConnectionError(str(err)) from err
+        except Exception as err:
+            await self._async_disconnect()
+            raise SesameConnectionError(str(err)) from err
         except BaseException:
             await self._async_disconnect()
             raise
 
     async def _async_read_state(self) -> tuple[MechStatus, MechSettings]:
-        session = self._require_session()
-        settings_payload = await session.execute(ITEM_MECH_SETTINGS, timeout=self._command_timeout)
-        status_payload = await session.execute(ITEM_MECH_STATUS, timeout=self._command_timeout)
-        self._settings = MechSettings.from_bytes(settings_payload)
-        self._status = MechStatus.from_bytes(status_payload)
-        session.mech_settings = self._settings
-        session.mech_status = self._status
-        self._status_callback(self._status, self._settings)
+        self._require_session()
+        if self._status is None or self._settings is None:
+            raise SesameConnectionError("Initial mechanical state is unavailable")
         return self._status, self._settings
 
     async def _async_wait_for_target(self, *, lock: bool) -> None:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self._motion_timeout
         while True:
+            self._status_event.clear()
             if self._transport_error is not None:
                 raise SesameConnectionError(str(self._transport_error)) from self._transport_error
             status = self._status
@@ -180,7 +214,6 @@ class SesameConnectionManager:
             remaining = deadline - loop.time()
             if remaining <= 0:
                 raise TargetNotReachedError("Verified final mechanical state was not reached")
-            self._status_event.clear()
             try:
                 await asyncio.wait_for(self._status_event.wait(), remaining)
             except TimeoutError as err:
@@ -188,9 +221,19 @@ class SesameConnectionManager:
                     "Verified final mechanical state was not reached"
                 ) from err
 
-    def _on_notification(self, _characteristic: Any, data: bytearray) -> None:
-        session = self._session
-        if session is None:
+    def _on_notification(
+        self,
+        _characteristic: Any,
+        data: bytearray,
+        client: Any,
+        session: SesameSession,
+        generation: int,
+    ) -> None:
+        if (
+            generation != self._generation
+            or client is not self._client
+            or session is not self._session
+        ):
             return
         try:
             session.feed_frame(bytes(data))
@@ -198,12 +241,24 @@ class SesameConnectionManager:
             self._transport_error = err
             self._status_event.set()
 
-    def _on_status(self, status: MechStatus) -> None:
+    def _on_status(self, status: MechStatus, session: SesameSession, generation: int) -> None:
+        if generation != self._generation or session is not self._session:
+            return
         self._status = status
         self._status_callback(status, self._settings)
         self._status_event.set()
 
-    def _on_disconnected(self, _client: Any) -> None:
+    def _on_settings(self, settings: MechSettings, session: SesameSession, generation: int) -> None:
+        if generation != self._generation or session is not self._session:
+            return
+        self._settings = settings
+        if self._status is not None:
+            self._status_callback(self._status, settings)
+        self._status_event.set()
+
+    def _on_disconnected(self, client: Any, generation: int) -> None:
+        if generation != self._generation or client is not self._client:
+            return
         self._transport_error = SesameConnectionError("Bluetooth connection was lost")
         if self._session is not None and self._session.state is not SessionState.CLOSED:
             self._session.invalidate()
@@ -219,6 +274,10 @@ class SesameConnectionManager:
         self._remove_status_listener = None
         if remove is not None:
             remove()
+        remove_settings = self._remove_settings_listener
+        self._remove_settings_listener = None
+        if remove_settings is not None:
+            remove_settings()
         session = self._session
         self._session = None
         if session is not None:

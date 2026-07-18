@@ -18,6 +18,7 @@ from .const import (
     CONF_SECRET,
     DOMAIN,
     SESAME_MANUFACTURER_ID,
+    SESAME_SERVICE_UUID,
 )
 from .protocol.advertisement import AdvertisementError, parse_manufacturer_data
 from .protocol.qr import KeyFormatError, SesameKey, parse_share_uri
@@ -26,6 +27,8 @@ from .protocol.qr import KeyFormatError, SesameKey, parse_share_uri
 async def async_validate_device(hass: HomeAssistant, key: SesameKey) -> str | None:
     """Return the current BLE address matching the stable SESAME UUID."""
     for service_info in bluetooth.async_discovered_service_info(hass, connectable=True):
+        if SESAME_SERVICE_UUID not in {uuid.lower() for uuid in service_info.service_uuids}:
+            continue
         data = service_info.manufacturer_data.get(SESAME_MANUFACTURER_ID)
         if data is None:
             continue

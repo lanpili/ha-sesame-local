@@ -8,14 +8,30 @@ from dataclasses import dataclass, replace
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
-from .connection import SesameConnectionError, SesameConnectionManager
+from .connection import (
+    SesameAuthenticationError,
+    SesameConnectionError,
+    SesameConnectionManager,
+)
 from .const import CONF_ADDRESS, CONF_DEVICE_ID, CONF_SECRET
 from .protocol.models import MechSettings, MechStatus
 from .protocol.state import LockState, map_lock_state
 
 
-class SesameUnavailable(RuntimeError):
+class SesameError(RuntimeError):
+    """Base Home Assistant-facing SESAME operation error."""
+
+
+class SesameUnavailable(SesameError):
     """Raised when no connectable path is currently available."""
+
+
+class SesameAuthenticationFailed(SesameError):
+    """Raised when stored owner credentials are rejected or malformed."""
+
+
+class SesameActionError(SesameError):
+    """Raised when a lock action fails after setup."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +67,8 @@ class SesameRuntime:
         """Authenticate once and obtain the initial authoritative state."""
         try:
             status, settings = await self._manager.async_sync()
+        except SesameAuthenticationError as err:
+            raise SesameAuthenticationFailed(str(err)) from err
         except SesameConnectionError as err:
             raise SesameUnavailable(str(err)) from err
         self._stopped = False
@@ -66,17 +84,17 @@ class SesameRuntime:
     async def async_lock(self) -> None:
         try:
             status, settings = await self._manager.async_lock()
-        except SesameConnectionError as err:
+        except Exception as err:
             self._set_snapshot(replace(self.snapshot, available=False))
-            raise SesameUnavailable(str(err)) from err
+            raise SesameActionError(str(err)) from err
         self._apply_state(status, settings)
 
     async def async_unlock(self) -> None:
         try:
             status, settings = await self._manager.async_unlock()
-        except SesameConnectionError as err:
+        except Exception as err:
             self._set_snapshot(replace(self.snapshot, available=False))
-            raise SesameUnavailable(str(err)) from err
+            raise SesameActionError(str(err)) from err
         self._apply_state(status, settings)
 
     @callback

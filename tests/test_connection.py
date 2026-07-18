@@ -1,9 +1,26 @@
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+import asyncio
+import struct
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from custom_components.sesame_local.connection import GattFrameTransport
+import pytest
+
+from custom_components.sesame_local.connection import (
+    GattFrameTransport,
+    SesameAuthenticationError,
+    SesameConnectionError,
+    SesameConnectionManager,
+)
 from custom_components.sesame_local.const import SESAME_WRITE_UUID
+from custom_components.sesame_local.protocol.crypto import SesameCipher, derive_session_key
+from custom_components.sesame_local.protocol.framing import MessageType, segment_message
+from custom_components.sesame_local.protocol.models import MechSettings, MechStatus
+from custom_components.sesame_local.protocol.packets import ResultCode
+from custom_components.sesame_local.protocol.transaction import (
+    CommandRejectedError,
+    SessionInvalidError,
+)
 
 
 async def test_gatt_transport_writes_without_response() -> None:
@@ -15,3 +32,206 @@ async def test_gatt_transport_writes_without_response() -> None:
         b"\x05payload",
         response=False,
     )
+
+
+SECRET = bytes(range(16))
+TOKEN = bytes.fromhex("a1a2a3a4")
+
+
+def make_manager() -> SesameConnectionManager:
+    return SesameConnectionManager(
+        MagicMock(),
+        "AA:BB:CC:DD:EE:FF",
+        SECRET,
+        name="SESAME test",
+        status_callback=MagicMock(),
+        auth_timeout=0.2,
+        command_timeout=0.2,
+        motion_timeout=0.05,
+    )
+
+
+async def drive_login_and_publishes(client: MagicMock) -> None:
+    await asyncio.sleep(0)
+    notify = client.start_notify.await_args.args[1]
+    notify(None, bytearray(segment_message(bytes([8, 14]) + TOKEN, MessageType.PLAIN)[0]))
+    await asyncio.sleep(0)
+    cipher = SesameCipher(derive_session_key(SECRET, TOKEN), TOKEN)
+    for body in (
+        bytes([7, 2, 0]) + bytes(4),
+        bytes([8, 80]) + struct.pack("<hhh", 100, -100, 0),
+        bytes([8, 81]) + struct.pack("<HhhB", 5500, -32768, 100, 0x12),
+    ):
+        notify(
+            None,
+            bytearray(segment_message(cipher.encrypt(body), MessageType.CIPHER)[0]),
+        )
+
+
+async def test_sync_uses_login_publishes_without_empty_item_reads() -> None:
+    manager = make_manager()
+    client = MagicMock()
+    client.start_notify = AsyncMock()
+    client.write_gatt_char = AsyncMock()
+    client.stop_notify = AsyncMock()
+    client.disconnect = AsyncMock()
+    device = MagicMock()
+    with (
+        patch(
+            "custom_components.sesame_local.connection.bluetooth.async_ble_device_from_address",
+            return_value=device,
+        ),
+        patch(
+            "custom_components.sesame_local.connection.establish_connection",
+            AsyncMock(return_value=client),
+        ),
+    ):
+        task = asyncio.create_task(manager.async_sync())
+        await drive_login_and_publishes(client)
+        status, settings = await task
+
+    assert status.position == 100
+    assert settings.lock_position == 100
+    assert len(client.write_gatt_char.await_args_list) == 1
+    assert client.write_gatt_char.await_args_list[0].args[1] == bytes.fromhex("03020b90fbfb")
+
+
+async def test_each_establish_attempt_resolves_a_fresh_ble_device_without_callback() -> None:
+    manager = make_manager()
+    first_device, second_device = MagicMock(), MagicMock()
+    client = MagicMock()
+    client.start_notify = AsyncMock()
+    client.stop_notify = AsyncMock()
+    client.disconnect = AsyncMock()
+    with (
+        patch(
+            "custom_components.sesame_local.connection.bluetooth.async_ble_device_from_address",
+            side_effect=[first_device, second_device],
+        ) as resolve,
+        patch(
+            "custom_components.sesame_local.connection.establish_connection",
+            AsyncMock(side_effect=[OSError("retry"), client]),
+        ) as establish,
+        patch(
+            "custom_components.sesame_local.connection.SesameSession.authenticate",
+            AsyncMock(),
+        ),
+        patch(
+            "custom_components.sesame_local.connection.SesameSession.wait_for_initial_state",
+            AsyncMock(
+                return_value=(
+                    MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, 100, 0x12)),
+                    MechSettings(100, -100, 0),
+                )
+            ),
+        ),
+    ):
+        await manager._async_connect()
+
+    assert resolve.call_count == 2
+    assert [args.args[1] for args in establish.await_args_list] == [first_device, second_device]
+    assert all(args.kwargs["max_attempts"] == 1 for args in establish.await_args_list)
+    assert all("ble_device_callback" not in args.kwargs for args in establish.await_args_list)
+
+
+async def test_stale_notification_and_disconnect_callbacks_cannot_touch_new_session() -> None:
+    manager = make_manager()
+    clients = []
+    disconnect_callbacks = []
+
+    async def establish(*args: object, **kwargs: object) -> MagicMock:
+        client = MagicMock()
+        client.start_notify = AsyncMock()
+        client.stop_notify = AsyncMock()
+        client.disconnect = AsyncMock()
+        clients.append(client)
+        disconnect_callbacks.append(kwargs["disconnected_callback"])
+        return client
+
+    with (
+        patch(
+            "custom_components.sesame_local.connection.bluetooth.async_ble_device_from_address",
+            side_effect=[MagicMock(), MagicMock()],
+        ),
+        patch(
+            "custom_components.sesame_local.connection.establish_connection",
+            side_effect=establish,
+        ),
+        patch(
+            "custom_components.sesame_local.connection.SesameSession.authenticate",
+            AsyncMock(),
+        ),
+        patch(
+            "custom_components.sesame_local.connection.SesameSession.wait_for_initial_state",
+            AsyncMock(
+                return_value=(
+                    MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, 100, 0x12)),
+                    MechSettings(100, -100, 0),
+                )
+            ),
+        ),
+    ):
+        await manager._async_connect()
+        old_notify = clients[0].start_notify.await_args.args[1]
+        await manager._async_disconnect()
+        await manager._async_connect()
+        new_session = manager._session
+        old_notify(None, bytearray(b"\x00orphan"))
+        disconnect_callbacks[0](clients[0])
+
+    assert manager._session is new_session
+    assert manager._transport_error is None
+
+
+async def test_target_wait_does_not_lose_status_arriving_during_clear() -> None:
+    manager = make_manager()
+    manager._settings = MechSettings(100, -100, 0)
+    manager._status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, 100, 0, 0))
+
+    class RacingEvent(asyncio.Event):
+        def clear(self) -> None:
+            manager._status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, 100, 0x12))
+            super().clear()
+
+    manager._status_event = RacingEvent()
+    await manager._async_wait_for_target(lock=True)
+
+
+async def _connect_with_auth_failure(error: Exception) -> None:
+    manager = make_manager()
+    client = MagicMock()
+    client.start_notify = AsyncMock()
+    client.stop_notify = AsyncMock()
+    client.disconnect = AsyncMock()
+    with (
+        patch(
+            "custom_components.sesame_local.connection.bluetooth.async_ble_device_from_address",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "custom_components.sesame_local.connection.establish_connection",
+            AsyncMock(return_value=client),
+        ),
+        patch(
+            "custom_components.sesame_local.connection.SesameSession.authenticate",
+            AsyncMock(side_effect=error),
+        ),
+    ):
+        await manager._async_connect()
+
+
+async def test_login_busy_is_retryable_connection_failure() -> None:
+    with pytest.raises(SesameConnectionError) as raised:
+        await _connect_with_auth_failure(CommandRejectedError(2, ResultCode.BUSY))
+    assert not isinstance(raised.value, SesameAuthenticationError)
+
+
+async def test_authentication_disconnect_is_retryable_connection_failure() -> None:
+    with pytest.raises(SesameConnectionError) as raised:
+        await _connect_with_auth_failure(SessionInvalidError("connection lost"))
+    assert not isinstance(raised.value, SesameAuthenticationError)
+
+
+async def test_invalid_signature_is_authentication_failure() -> None:
+    with pytest.raises(SesameAuthenticationError):
+        await _connect_with_auth_failure(CommandRejectedError(2, ResultCode.INVALID_SIGNATURE))

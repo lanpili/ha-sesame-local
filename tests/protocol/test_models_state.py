@@ -43,6 +43,12 @@ def test_lock_state_is_conservative() -> None:
     assert map_lock_state(status(position=100, flags=0x02 | 0x10), settings, 5) is LockState.LOCKED
     assert map_lock_state(status(position=-102, flags=0x10), settings, 5) is LockState.UNLOCKED
     assert map_lock_state(status(position=0, flags=0x10), settings, 5) is LockState.UNKNOWN
+
+
+def test_moving_state_takes_priority_over_lock_range_flag() -> None:
+    settings = MechSettings(lock_position=100, unlock_position=-100, auto_lock_seconds=0)
+    moving = status(target=-100, position=100, flags=0x02)
+    assert map_lock_state(moving, settings, 0) is LockState.UNLOCKING
     assert map_lock_state(status(target=100, position=0, flags=0), settings, 5) is LockState.LOCKING
     assert (
         map_lock_state(status(target=-100, position=0, flags=0), settings, 5) is LockState.UNLOCKING

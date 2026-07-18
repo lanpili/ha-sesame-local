@@ -51,3 +51,10 @@ async def test_action_failure_is_exposed_to_home_assistant() -> None:
     runtime.async_unlock.side_effect = SesameUnavailable("not ready")
     with pytest.raises(HomeAssistantError, match="not ready"):
         await entity.async_unlock()
+
+
+async def test_unexpected_action_failure_is_mapped_to_home_assistant_error() -> None:
+    entity, runtime = make_entity(LockState.UNKNOWN)
+    runtime.async_lock.side_effect = RuntimeError("gatt write failed")
+    with pytest.raises(HomeAssistantError, match="gatt write failed"):
+        await entity.async_lock()

@@ -52,11 +52,15 @@ class TransactionRouter:
             if item_code in self._pending:
                 raise TransactionError(f"Item {item_code} already has a pending request")
 
-            future = asyncio.get_running_loop().create_future()
+            future: asyncio.Future[bytes] = asyncio.get_running_loop().create_future()
             self._pending[item_code] = future
             try:
-                await send()
-                return await asyncio.wait_for(future, timeout)
+
+                async def send_and_wait() -> bytes:
+                    await send()
+                    return await future
+
+                return await asyncio.wait_for(send_and_wait(), timeout)
             except TimeoutError:
                 self.valid = False
                 raise

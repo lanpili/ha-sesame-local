@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -10,7 +11,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.sesame_local.const import CONF_QR_CODE, DOMAIN
+from custom_components.sesame_local.config_flow import async_validate_device
+from custom_components.sesame_local.const import (
+    CONF_QR_CODE,
+    DOMAIN,
+    SESAME_MANUFACTURER_ID,
+    SESAME_SERVICE_UUID,
+)
+from custom_components.sesame_local.protocol.qr import parse_share_uri
 
 pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
 
@@ -66,3 +74,25 @@ async def test_duplicate_uuid_aborts(hass: HomeAssistant) -> None:
         )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+
+
+async def test_real_fd81_advertisement_matches_qr_identity_only_on_sesame_service(
+    hass: HomeAssistant,
+) -> None:
+    # Official SDK CHadv layout: model, reserved, flags, UUID bytes (19 bytes total).
+    manufacturer_payload = bytes.fromhex("05000300112233445566778899aabbccddeeff")
+    wrong_service = SimpleNamespace(
+        address="11:22:33:44:55:66",
+        manufacturer_data={SESAME_MANUFACTURER_ID: manufacturer_payload},
+        service_uuids=["0000180f-0000-1000-8000-00805f9b34fb"],
+    )
+    real_fd81 = SimpleNamespace(
+        address="AA:BB:CC:DD:EE:FF",
+        manufacturer_data={SESAME_MANUFACTURER_ID: manufacturer_payload},
+        service_uuids=[SESAME_SERVICE_UUID.upper()],
+    )
+    with patch(
+        "custom_components.sesame_local.config_flow.bluetooth.async_discovered_service_info",
+        return_value=[wrong_service, real_fd81],
+    ):
+        assert await async_validate_device(hass, parse_share_uri(make_uri())) == "AA:BB:CC:DD:EE:FF"
