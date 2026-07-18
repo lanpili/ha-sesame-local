@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.1.0-alpha.2 — unreleased
+## 0.1.0-alpha.3 — unreleased
+
+- When the cached discovery record no longer contains the target SESAME, request an
+  active HA Bluetooth scan and wait up to 20 seconds for a fresh connectable FD81
+  advertisement before reporting that the device cannot be found.
+- Keep QR/device matching local and identity-safe; no UUID, QR payload, or secret is
+  written to logs or diagnostics.
+
+## 0.1.0-alpha.2
 
 - Wait for encrypted MechSettings and MechStatus publishes after login instead of
   sending unsupported empty Item 80/81 reads.

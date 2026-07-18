@@ -30,5 +30,7 @@ async def test_diagnostics_redacts_secret(hass: HomeAssistant) -> None:
     result = await async_get_config_entry_diagnostics(hass, entry)
     serialized = json.dumps(result)
     assert secret not in serialized
+    assert "00112233-4455-6677-8899-aabbccddeeff" not in serialized
+    assert "AA:BB:CC:DD:EE:FF" not in serialized
     assert "REDACTED" in serialized
     assert result["runtime"]["listener_count"] == 0

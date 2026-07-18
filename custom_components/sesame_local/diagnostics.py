@@ -8,7 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.redact import async_redact_data
 
-from .const import CONF_SECRET
+from .const import CONF_ADDRESS, CONF_DEVICE_ID, CONF_SECRET
 from .runtime import SesameRuntime
 
 
@@ -19,10 +19,8 @@ async def async_get_config_entry_diagnostics(
     runtime = entry.runtime_data
     snapshot = runtime.snapshot
     return {
-        "entry": async_redact_data(dict(entry.data), {CONF_SECRET}),
+        "entry": async_redact_data(dict(entry.data), {CONF_ADDRESS, CONF_DEVICE_ID, CONF_SECRET}),
         "runtime": {
-            "device_id_suffix": runtime.device_id[-4:],
-            "address_suffix": runtime.address[-5:],
             "listener_count": runtime.listener_count,
             "available": snapshot.available,
             "lock_state": snapshot.lock_state,

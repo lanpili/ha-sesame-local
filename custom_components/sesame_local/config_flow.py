@@ -24,21 +24,43 @@ from .protocol.advertisement import AdvertisementError, parse_manufacturer_data
 from .protocol.qr import KeyFormatError, SesameKey, parse_share_uri
 
 
+def _service_info_matches_key(
+    service_info: bluetooth.BluetoothServiceInfoBleak, key: SesameKey
+) -> bool:
+    """Return whether a connectable FD81 advertisement owns the QR identity."""
+    if SESAME_SERVICE_UUID not in {uuid.lower() for uuid in service_info.service_uuids}:
+        return False
+    data = service_info.manufacturer_data.get(SESAME_MANUFACTURER_ID)
+    if data is None:
+        return False
+    try:
+        advertisement = parse_manufacturer_data(data)
+    except AdvertisementError:
+        return False
+    return advertisement.device_id == key.device_id and advertisement.model == key.model
+
+
 async def async_validate_device(hass: HomeAssistant, key: SesameKey) -> str | None:
     """Return the current BLE address matching the stable SESAME UUID."""
     for service_info in bluetooth.async_discovered_service_info(hass, connectable=True):
-        if SESAME_SERVICE_UUID not in {uuid.lower() for uuid in service_info.service_uuids}:
-            continue
-        data = service_info.manufacturer_data.get(SESAME_MANUFACTURER_ID)
-        if data is None:
-            continue
-        try:
-            advertisement = parse_manufacturer_data(data)
-        except AdvertisementError:
-            continue
-        if advertisement.device_id == key.device_id and advertisement.model == key.model:
+        if _service_info_matches_key(service_info, key):
             return service_info.address
-    return None
+
+    try:
+        service_info = await bluetooth.async_process_advertisements(
+            hass,
+            lambda discovered: _service_info_matches_key(discovered, key),
+            {
+                "connectable": True,
+                "manufacturer_id": SESAME_MANUFACTURER_ID,
+                "service_uuid": SESAME_SERVICE_UUID,
+            },
+            bluetooth.BluetoothScanningMode.ACTIVE,
+            timeout=20,
+        )
+    except TimeoutError:
+        return None
+    return service_info.address if _service_info_matches_key(service_info, key) else None
 
 
 class SesameLocalConfigFlow(ConfigFlow, domain=DOMAIN):

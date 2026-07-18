@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant import config_entries
+from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -96,3 +97,52 @@ async def test_real_fd81_advertisement_matches_qr_identity_only_on_sesame_servic
         return_value=[wrong_service, real_fd81],
     ):
         assert await async_validate_device(hass, parse_share_uri(make_uri())) == "AA:BB:CC:DD:EE:FF"
+
+
+async def test_validate_waits_for_fresh_fd81_advertisement_when_cache_misses(
+    hass: HomeAssistant,
+) -> None:
+    manufacturer_payload = bytes.fromhex("05000300112233445566778899aabbccddeeff")
+    fresh_fd81 = SimpleNamespace(
+        address="AA:BB:CC:DD:EE:FF",
+        manufacturer_data={SESAME_MANUFACTURER_ID: manufacturer_payload},
+        service_uuids=[SESAME_SERVICE_UUID],
+    )
+    with (
+        patch(
+            "custom_components.sesame_local.config_flow.bluetooth.async_discovered_service_info",
+            return_value=[],
+        ),
+        patch(
+            "custom_components.sesame_local.config_flow.bluetooth.async_process_advertisements",
+            AsyncMock(return_value=fresh_fd81),
+        ) as process,
+    ):
+        assert await async_validate_device(hass, parse_share_uri(make_uri())) == fresh_fd81.address
+
+    process.assert_awaited_once()
+    await_args = process.await_args
+    assert await_args is not None
+    args = await_args.args
+    assert args[0] is hass
+    assert args[2] == {
+        "connectable": True,
+        "manufacturer_id": SESAME_MANUFACTURER_ID,
+        "service_uuid": SESAME_SERVICE_UUID,
+    }
+    assert args[3] is bluetooth.BluetoothScanningMode.ACTIVE
+    assert await_args.kwargs == {"timeout": 20}
+
+
+async def test_validate_returns_none_when_active_scan_times_out(hass: HomeAssistant) -> None:
+    with (
+        patch(
+            "custom_components.sesame_local.config_flow.bluetooth.async_discovered_service_info",
+            return_value=[],
+        ),
+        patch(
+            "custom_components.sesame_local.config_flow.bluetooth.async_process_advertisements",
+            AsyncMock(side_effect=TimeoutError),
+        ),
+    ):
+        assert await async_validate_device(hass, parse_share_uri(make_uri())) is None
