@@ -73,7 +73,9 @@ class SesameConnectionManager:
         self._motion_timeout = motion_timeout
         self._idle_disconnect_timeout = idle_disconnect_timeout
         self._reconnect_delays = reconnect_delays or (1.0,)
+
         self._operation_lock = asyncio.Lock()
+        self._advertisement_event = asyncio.Event()
         self._client: Any | None = None
         self._session: SesameSession | None = None
         self._remove_status_listener: Callable[[], None] | None = None
@@ -87,6 +89,7 @@ class SesameConnectionManager:
         self._reconnect_task: asyncio.Task[None] | None = None
         self._closed = False
         self._ready = False
+        self._ever_ready = False
         self._connection_state = "disconnected"
         self._total_reconnect_attempts = 0
         self._consecutive_reconnect_failures = 0
@@ -101,6 +104,18 @@ class SesameConnectionManager:
             "consecutive_reconnect_failures": self._consecutive_reconnect_failures,
             "last_error_type": self._last_error_type,
         }
+
+    def update_address(self, address: str) -> None:
+        """Use the latest HA Bluetooth address for the next connection attempt."""
+        self._address = address
+
+    def on_matching_advertisement(self) -> None:
+        """Wake the single reconnect loop when the target is seen again."""
+        if self._closed:
+            return
+        self._advertisement_event.set()
+        if self._ever_ready:
+            self.ensure_reconnect()
 
     def ensure_reconnect(self) -> None:
         """Repair a missed disconnect callback or a stopped reconnect task."""
@@ -131,6 +146,7 @@ class SesameConnectionManager:
             except BaseException:
                 await self._async_disconnect()
                 raise
+            self._ever_ready = True
             self._schedule_idle_disconnect()
             return result
 
@@ -427,7 +443,15 @@ class SesameConnectionManager:
         try:
             while not self._closed:
                 delay = self._reconnect_delays[min(attempt, len(self._reconnect_delays) - 1)]
-                await asyncio.sleep(delay)
+                if delay <= 0:
+                    await asyncio.sleep(0)
+                else:
+                    try:
+                        await asyncio.wait_for(self._advertisement_event.wait(), delay)
+                    except TimeoutError:
+                        pass
+                    finally:
+                        self._advertisement_event.clear()
                 async with self._operation_lock:
                     if self._closed:
                         return
@@ -452,6 +476,7 @@ class SesameConnectionManager:
                         attempt += 1
                         continue
                     self._consecutive_reconnect_failures = 0
+                    self._ever_ready = True
                     self._connection_state = "ready"
                     return
         finally:
@@ -461,6 +486,7 @@ class SesameConnectionManager:
     async def async_close(self) -> None:
         """Best-effort shutdown for config-entry unload."""
         self._closed = True
+        self._advertisement_event.set()
         reconnect_task = self._reconnect_task
         idle_disconnect_task = self._idle_disconnect_task
         self._cancel_reconnect()

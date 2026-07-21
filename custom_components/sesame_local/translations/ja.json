@@ -1,0 +1,64 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "SESAME ローカル接続を追加",
+        "description": "SESAME の共有QR URIを貼り付けてください。URIはローカルでのみ解析され、保存されません。",
+        "data": {"qr_code": "SESAME 共有QR URI"}
+      },
+      "reauth_confirm": {
+        "title": "SESAME 認証情報を更新",
+        "description": "同じSESAMEデバイスの新しい共有QR URIを貼り付けてください。",
+        "data": {"qr_code": "新しい SESAME 共有QR URI"}
+      },
+      "reconfigure": {
+        "title": "SESAME共有キーを交換",
+        "description": "同じSESAMEデバイスの新しい共有QR URIを貼り付けてください。ローカル認証に成功した場合のみ既存キーを交換します。",
+        "data": {"qr_code": "新しい SESAME 共有QR URI"}
+      }
+    },
+    "error": {
+      "invalid_qr": "共有QR URIが無効です。",
+      "unsupported_device": "このデバイスモデルはまだサポートされていません。",
+      "cannot_find_device": "接続可能なBluetooth経由でSESAMEデバイスが見つかりません。",
+      "invalid_auth": "SESAMEデバイスがこのローカル認証情報を拒否しました。",
+      "wrong_device": "このQR URIは別のSESAMEデバイスのものです。"
+    },
+    "abort": {
+      "already_configured": "このSESAMEデバイスは設定済みです。",
+      "reauth_successful": "SESAMEのローカル認証情報を更新しました。",
+      "reconfigure_successful": "SESAME共有キーを更新しました。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "接続ポリシー",
+        "description": "常時接続は最も高速です。イベント駆動は履歴フラグを通知としてのみ使用し、履歴を読み取り・削除せず、定期同期で補完します。定期同期は設定間隔または操作時のみ接続します。",
+        "data": {
+          "connection_mode": "接続モード",
+          "sync_interval": "同期間隔"
+        }
+      }
+    }
+  },
+  "selector": {
+    "connection_mode": {
+      "options": {
+        "persistent": "常時接続",
+        "event": "イベント駆動＋定期補完",
+        "periodic": "定期同期"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "estimated_battery": {"name": "推定バッテリー残量"},
+      "battery_voltage": {"name": "バッテリー電圧"},
+      "battery_raw": {"name": "バッテリーADC生値"}
+    },
+    "binary_sensor": {
+      "low_battery": {"name": "バッテリー低下"}
+    }
+  }
+}

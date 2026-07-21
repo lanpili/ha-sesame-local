@@ -504,3 +504,32 @@ async def test_authentication_disconnect_is_retryable_connection_failure() -> No
 async def test_invalid_signature_is_authentication_failure() -> None:
     with pytest.raises(SesameAuthenticationError):
         await _connect_with_auth_failure(CommandRejectedError(2, ResultCode.INVALID_SIGNATURE))
+
+
+async def test_matching_advertisement_wakes_reconnect_backoff() -> None:
+    hass = MagicMock()
+    hass.async_create_task.side_effect = lambda coro, **_kwargs: asyncio.create_task(coro)
+    manager = SesameConnectionManager(
+        hass,
+        "AA:BB:CC:DD:EE:FF",
+        SECRET,
+        name="advertisement wake test",
+        status_callback=MagicMock(),
+        idle_disconnect_timeout=None,
+        reconnect_delays=(60.0,),
+    )
+    manager._ever_ready = True
+
+    with (
+        patch.object(manager, "_async_ensure_connected", AsyncMock()) as connect,
+        patch.object(manager, "_async_read_state", AsyncMock()),
+    ):
+        manager._schedule_reconnect()
+        await asyncio.sleep(0)
+        connect.assert_not_awaited()
+        manager.on_matching_advertisement()
+        task = manager._reconnect_task
+        assert task is not None
+        await asyncio.wait_for(task, timeout=1)
+
+    connect.assert_awaited_once_with()

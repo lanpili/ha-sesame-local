@@ -3,15 +3,62 @@
     "step": {
       "user": {
         "title": "添加 SESAME 本地连接",
-        "description": "粘贴 SESAME 分享二维码URI。内容只在本地解析，原始URI不会保存。",
-        "data": {"qr_code": "SESAME 分享二维码URI"}
+        "description": "粘贴 SESAME 分享二维码 URI。内容只在本地解析，原始 URI 不会保存。",
+        "data": {"qr_code": "SESAME 分享二维码 URI"}
+      },
+      "reauth_confirm": {
+        "title": "更新 SESAME 凭据",
+        "description": "请粘贴同一台 SESAME 设备的新分享二维码 URI。",
+        "data": {"qr_code": "新的 SESAME 分享二维码 URI"}
+      },
+      "reconfigure": {
+        "title": "更换 SESAME 分享密钥",
+        "description": "请粘贴同一台 SESAME 设备的新分享二维码 URI。新密钥通过本地认证后才会替换旧密钥。",
+        "data": {"qr_code": "新的 SESAME 分享二维码 URI"}
       }
     },
     "error": {
       "invalid_qr": "分享二维码内容无效。",
       "unsupported_device": "暂不支持该设备型号。",
-      "cannot_find_device": "未通过可连接的蓝牙发现该SESAME设备。"
+      "cannot_find_device": "未通过可连接的蓝牙发现该 SESAME 设备。",
+      "invalid_auth": "SESAME 设备拒绝了这组本地凭据。",
+      "wrong_device": "该二维码属于另一台 SESAME 设备。"
     },
-    "abort": {"already_configured": "该SESAME设备已经配置。"}
+    "abort": {
+      "already_configured": "该 SESAME 设备已经配置。",
+      "reauth_successful": "SESAME 本地凭据已更新。",
+      "reconfigure_successful": "SESAME 分享密钥已更新。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "连接策略",
+        "description": "持续连接响应最快；事件驱动只把历史标志作为提示，不读取或删除历史，并以定时同步兜底；定时同步只在设定间隔或执行命令时连接。",
+        "data": {
+          "connection_mode": "连接模式",
+          "sync_interval": "同步间隔"
+        }
+      }
+    }
+  },
+  "selector": {
+    "connection_mode": {
+      "options": {
+        "persistent": "持续连接",
+        "event": "事件驱动并定时兜底",
+        "periodic": "定时同步"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "estimated_battery": {"name": "估算电量"},
+      "battery_voltage": {"name": "电池电压"},
+      "battery_raw": {"name": "电池原始值"}
+    },
+    "binary_sensor": {
+      "low_battery": {"name": "低电量"}
+    }
   }
 }

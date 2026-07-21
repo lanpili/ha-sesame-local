@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release versions
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          manifest = json.loads(
+              pathlib.Path("custom_components/sesame_local/manifest.json").read_text()
+          )["version"]
+          project = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"]
+          expected_project = re.sub(r"-alpha\.(\d+)$", r"a\1", manifest)
+          assert os.environ["RELEASE_TAG"] == f"v{manifest}", "tag/manifest version mismatch"
+          assert project == expected_project, "manifest/pyproject version mismatch"
+          PY
+      - name: Build HACS archive
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+
+          root = Path("custom_components/sesame_local")
+          with zipfile.ZipFile("sesame_local.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              for path in root.rglob("*"):
+                  if (
+                      path.is_file()
+                      and "__pycache__" not in path.parts
+                      and path.suffix != ".pyc"
+                  ):
+                      archive.write(path, path.relative_to(root.parent))
+          PY
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" sesame_local.zip --generate-notes --verify-tag

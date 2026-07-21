@@ -4,14 +4,17 @@ from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
-from homeassistant.const import PERCENTAGE
+from homeassistant.const import PERCENTAGE, UnitOfElectricPotential
 
 from custom_components.sesame_local.protocol.state import LockState
 from custom_components.sesame_local.runtime import SesameSnapshot
 from custom_components.sesame_local.sensor import (
+    SesameBatteryRawSensor,
+    SesameBatteryVoltageSensor,
     SesameEstimatedBatterySensor,
     battery_voltage,
     estimate_battery_percentage,
+    smooth_battery_raw,
 )
 
 pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
@@ -29,6 +32,11 @@ def test_battery_voltage_uses_sesame_voltage_divider() -> None:
     assert battery_voltage(3037) == 6.074
 
 
+def test_battery_smoothing_dampens_single_adc_spike() -> None:
+    assert smooth_battery_raw(None, 3000) == 3000
+    assert smooth_battery_raw(3000, 2600) == 2900
+
+
 def test_estimated_battery_sensor_exposes_percentage_and_voltage() -> None:
     runtime = MagicMock()
     runtime.device_id = "00112233-4455-6677-8899-aabbccddeeff"
@@ -36,12 +44,21 @@ def test_estimated_battery_sensor_exposes_percentage_and_voltage() -> None:
         available=True,
         lock_state=LockState.LOCKED,
         battery_raw=3037,
+        battery_smoothed_raw=2750,
     )
 
     entity = SesameEstimatedBatterySensor(runtime)
 
-    assert entity.native_value == 100
+    assert entity.native_value == 50
     assert entity.native_unit_of_measurement == PERCENTAGE
     assert entity.device_class is SensorDeviceClass.BATTERY
     assert entity.state_class is SensorStateClass.MEASUREMENT
     assert entity.extra_state_attributes == {"battery_voltage": 6.074}
+
+    voltage = SesameBatteryVoltageSensor(runtime)
+    assert voltage.native_value == 6.074
+    assert voltage.native_unit_of_measurement == UnitOfElectricPotential.VOLT
+
+    raw = SesameBatteryRawSensor(runtime)
+    assert raw.native_value == 3037
+    assert raw.entity_registry_enabled_default is False

@@ -5,13 +5,60 @@
         "title": "Add SESAME Local",
         "description": "Paste the SESAME share QR URI. It is processed locally and the original URI is not stored.",
         "data": {"qr_code": "SESAME share QR URI"}
+      },
+      "reauth_confirm": {
+        "title": "Update SESAME credentials",
+        "description": "Paste a new share QR URI for this same SESAME device.",
+        "data": {"qr_code": "New SESAME share QR URI"}
+      },
+      "reconfigure": {
+        "title": "Replace SESAME share key",
+        "description": "Paste a new share QR URI for this same SESAME device. The key is tested locally before the existing one is replaced.",
+        "data": {"qr_code": "New SESAME share QR URI"}
       }
     },
     "error": {
       "invalid_qr": "The share QR URI is invalid.",
       "unsupported_device": "This device model is not supported yet.",
-      "cannot_find_device": "The SESAME device was not found over connectable Bluetooth."
+      "cannot_find_device": "The SESAME device was not found over connectable Bluetooth.",
+      "invalid_auth": "The SESAME device rejected these local credentials.",
+      "wrong_device": "The QR URI belongs to a different SESAME device."
     },
-    "abort": {"already_configured": "This SESAME device is already configured."}
+    "abort": {
+      "already_configured": "This SESAME device is already configured.",
+      "reauth_successful": "The local SESAME credentials were updated.",
+      "reconfigure_successful": "The SESAME share key was updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Connection policy",
+        "description": "Persistent is most responsive. Event-driven uses the history flag as a hint without reading or deleting history and periodically falls back. Periodic connects only on the selected interval or for commands.",
+        "data": {
+          "connection_mode": "Connection mode",
+          "sync_interval": "Synchronization interval"
+        }
+      }
+    }
+  },
+  "selector": {
+    "connection_mode": {
+      "options": {
+        "persistent": "Persistent connection",
+        "event": "Event-driven with periodic fallback",
+        "periodic": "Periodic synchronization"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "estimated_battery": {"name": "Estimated battery"},
+      "battery_voltage": {"name": "Battery voltage"},
+      "battery_raw": {"name": "Battery raw ADC"}
+    },
+    "binary_sensor": {
+      "low_battery": {"name": "Low battery"}
+    }
   }
 }

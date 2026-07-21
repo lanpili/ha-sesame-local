@@ -14,7 +14,11 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.sesame_local.config_flow import async_validate_device
 from custom_components.sesame_local.const import (
+    CONF_CONNECTION_MODE,
     CONF_QR_CODE,
+    CONF_SYNC_INTERVAL,
+    CONNECTION_MODE_EVENT,
+    CONNECTION_MODE_PERSISTENT,
     DOMAIN,
     SESAME_MANUFACTURER_ID,
     SESAME_SERVICE_UUID,
@@ -146,3 +150,120 @@ async def test_validate_returns_none_when_active_scan_times_out(hass: HomeAssist
         ),
     ):
         assert await async_validate_device(hass, parse_share_uri(make_uri())) is None
+
+
+async def test_options_flow_defaults_to_persistent_and_saves_event_mode(
+    hass: HomeAssistant,
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="00112233-4455-6677-8899-aabbccddeeff",
+        data={
+            "device_id": "00112233-4455-6677-8899-aabbccddeeff",
+            "address": "AA:BB:CC:DD:EE:FF",
+            "secret": bytes(range(16)).hex(),
+            "model": 5,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+    assert result["data_schema"]({}) == {
+        CONF_CONNECTION_MODE: CONNECTION_MODE_PERSISTENT,
+        CONF_SYNC_INTERVAL: 300,
+    }
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_CONNECTION_MODE: CONNECTION_MODE_EVENT,
+            CONF_SYNC_INTERVAL: 600,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {
+        CONF_CONNECTION_MODE: CONNECTION_MODE_EVENT,
+        CONF_SYNC_INTERVAL: 600,
+    }
+
+
+async def test_reauth_updates_only_same_device_and_discards_qr(
+    hass: HomeAssistant,
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="00112233-4455-6677-8899-aabbccddeeff",
+        data={
+            "device_id": "00112233-4455-6677-8899-aabbccddeeff",
+            "address": "AA:BB:CC:DD:EE:FF",
+            "secret": "ffffffffffffffffffffffffffffffff",
+            "model": 5,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_REAUTH,
+            "entry_id": entry.entry_id,
+        },
+        data=dict(entry.data),
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reauth_confirm"
+
+    with patch(
+        "custom_components.sesame_local.config_flow.async_validate_key",
+        AsyncMock(return_value="11:22:33:44:55:66"),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_QR_CODE: make_uri()}
+        )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data["secret"] == bytes(range(16)).hex()
+    assert entry.data["address"] == "11:22:33:44:55:66"
+    assert CONF_QR_CODE not in entry.data
+
+
+async def test_reconfigure_authenticates_before_replacing_key(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="00112233-4455-6677-8899-aabbccddeeff",
+        data={
+            "device_id": "00112233-4455-6677-8899-aabbccddeeff",
+            "address": "AA:BB:CC:DD:EE:FF",
+            "secret": "ffffffffffffffffffffffffffffffff",
+            "model": 5,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": entry.entry_id,
+        },
+        data=dict(entry.data),
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+
+    with patch(
+        "custom_components.sesame_local.config_flow.async_validate_key",
+        AsyncMock(return_value="11:22:33:44:55:66"),
+    ) as validate:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_QR_CODE: make_uri()}
+        )
+
+    validate.assert_awaited_once()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data["secret"] == bytes(range(16)).hex()
+    assert CONF_QR_CODE not in entry.data
