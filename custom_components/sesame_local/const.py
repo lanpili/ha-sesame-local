@@ -8,6 +8,7 @@ CONF_DEVICE_ID: Final = "device_id"
 CONF_SECRET: Final = "secret"
 CONF_MODEL: Final = "model"
 CONF_ADDRESS: Final = "address"
+CONF_STATE_ENTITY_ID: Final = "state_entity_id"
 
 SESAME_MANUFACTURER_ID: Final = 0x055A
 SESAME_SERVICE_UUID: Final = "0000fd81-0000-1000-8000-00805f9b34fb"
