@@ -13,14 +13,5 @@
       "cannot_find_device": "未通过可连接的蓝牙发现该SESAME设备。"
     },
     "abort": {"already_configured": "该SESAME设备已经配置。"}
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "配置 SESAME 本地状态来源",
-        "description": "可使用持续在线的门锁实体同步手动开关状态，控制命令仍通过本地蓝牙执行。",
-        "data": {"state_entity_id": "门锁状态来源"}
-      }
-    }
   }
 }

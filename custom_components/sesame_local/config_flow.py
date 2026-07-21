@@ -6,8 +6,8 @@ from typing import Any, override
 
 import voluptuous as vol
 from homeassistant.components import bluetooth
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector
 
 from .const import (
@@ -16,7 +16,6 @@ from .const import (
     CONF_MODEL,
     CONF_QR_CODE,
     CONF_SECRET,
-    CONF_STATE_ENTITY_ID,
     DOMAIN,
     SESAME_MANUFACTURER_ID,
     SESAME_SERVICE_UUID,
@@ -69,11 +68,6 @@ class SesameLocalConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry: Any) -> OptionsFlow:
-        return SesameLocalOptionsFlow()
-
     @override
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -113,21 +107,3 @@ class SesameLocalConfigFlow(ConfigFlow, domain=DOMAIN):
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
-
-
-class SesameLocalOptionsFlow(OptionsFlow):
-    """Configure an optional always-online entity as the lock-state source."""
-
-    @override
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        schema = vol.Schema(
-            {
-                vol.Required(
-                    CONF_STATE_ENTITY_ID,
-                    default=self.config_entry.options.get(CONF_STATE_ENTITY_ID, ""),
-                ): selector.EntitySelector(selector.EntitySelectorConfig(domain="lock"))
-            }
-        )
-        return self.async_show_form(step_id="init", data_schema=schema)

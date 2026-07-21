@@ -13,14 +13,5 @@
       "cannot_find_device": "The SESAME device was not found over connectable Bluetooth."
     },
     "abort": {"already_configured": "This SESAME device is already configured."}
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Configure SESAME Local state source",
-        "description": "Optionally use an always-online lock entity for manual lock/unlock state while keeping commands local over Bluetooth.",
-        "data": {"state_entity_id": "Lock state source"}
-      }
-    }
   }
 }

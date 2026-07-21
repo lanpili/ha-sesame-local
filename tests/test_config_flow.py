@@ -15,7 +15,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.sesame_local.config_flow import async_validate_device
 from custom_components.sesame_local.const import (
     CONF_QR_CODE,
-    CONF_STATE_ENTITY_ID,
     DOMAIN,
     SESAME_MANUFACTURER_ID,
     SESAME_SERVICE_UUID,
@@ -76,24 +75,6 @@ async def test_duplicate_uuid_aborts(hass: HomeAssistant) -> None:
         )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
-
-
-async def test_options_flow_sets_external_lock_state_source(hass: HomeAssistant) -> None:
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={"device_id": "00112233-4455-6677-8899-aabbccddeeff"},
-    )
-    entry.add_to_hass(hass)
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] is FlowResultType.FORM
-
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {CONF_STATE_ENTITY_ID: "lock.xuan_guan_men_suo"},
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {CONF_STATE_ENTITY_ID: "lock.xuan_guan_men_suo"}
 
 
 async def test_real_fd81_advertisement_matches_qr_identity_only_on_sesame_service(
