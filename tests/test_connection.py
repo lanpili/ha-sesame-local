@@ -197,6 +197,14 @@ async def test_target_wait_does_not_lose_status_arriving_during_clear() -> None:
     await manager._async_wait_for_target(lock=True)
 
 
+async def test_unlock_target_accepts_small_final_position_offset() -> None:
+    manager = make_manager()
+    manager._settings = MechSettings(100, -170, 0)
+    manager._status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, -172, 0x10))
+
+    await manager._async_wait_for_target(lock=False)
+
+
 async def _connect_with_auth_failure(error: Exception) -> None:
     manager = make_manager()
     client = MagicMock()

@@ -31,7 +31,7 @@ async def test_runtime_sync_and_commands_update_snapshot(hass: HomeAssistant) ->
     )
     settings = MechSettings(lock_position=100, unlock_position=-100, auto_lock_seconds=0)
     locked = make_status(position=100, flags=0x12)
-    unlocked = make_status(position=-100, flags=0x10)
+    unlocked = make_status(position=-102, flags=0x10)
 
     with patch("custom_components.sesame_local.runtime.SesameConnectionManager") as cls:
         manager = cls.return_value

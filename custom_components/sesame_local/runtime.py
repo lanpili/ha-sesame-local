@@ -13,7 +13,7 @@ from .connection import (
     SesameConnectionError,
     SesameConnectionManager,
 )
-from .const import CONF_ADDRESS, CONF_DEVICE_ID, CONF_SECRET
+from .const import CONF_ADDRESS, CONF_DEVICE_ID, CONF_SECRET, POSITION_TOLERANCE_RAW
 from .protocol.models import MechSettings, MechStatus
 from .protocol.state import LockState, map_lock_state
 
@@ -106,7 +106,7 @@ class SesameRuntime:
         self._set_snapshot(
             SesameSnapshot(
                 available=not self._stopped,
-                lock_state=map_lock_state(status, settings, tolerance=0),
+                lock_state=map_lock_state(status, settings, tolerance=POSITION_TOLERANCE_RAW),
                 battery_raw=status.battery_raw,
                 position=status.position,
                 critical=status.critical,

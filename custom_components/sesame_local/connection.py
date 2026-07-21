@@ -11,7 +11,7 @@ from bleak_retry_connector import BleakClientWithServiceCache, establish_connect
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
 
-from .const import SESAME_NOTIFY_UUID, SESAME_WRITE_UUID
+from .const import POSITION_TOLERANCE_RAW, SESAME_NOTIFY_UUID, SESAME_WRITE_UUID
 from .protocol.crypto import CryptoError
 from .protocol.models import MechSettings, MechStatus
 from .protocol.packets import ResultCode
@@ -203,12 +203,10 @@ class SesameConnectionManager:
             if status is not None and status.stopped:
                 if lock and status.in_lock_range:
                     return
-                # Until real hardware establishes a safe tolerance, only exact equality
-                # may confirm unlock. This intentionally prefers UNKNOWN over a false unlock.
                 if (
                     not lock
                     and settings is not None
-                    and status.position == settings.unlock_position
+                    and abs(status.position - settings.unlock_position) <= POSITION_TOLERANCE_RAW
                 ):
                     return
             remaining = deadline - loop.time()
