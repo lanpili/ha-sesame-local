@@ -59,6 +59,7 @@ jobs:
           findings = []
           tracked = subprocess.check_output(
               ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+          )
           for raw_path in tracked.split(b"\0"):
               if not raw_path:
                   continue
