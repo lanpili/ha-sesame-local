@@ -71,6 +71,7 @@ async def drive_login_and_publishes(client: MagicMock) -> None:
 
 async def test_sync_uses_login_publishes_without_empty_item_reads() -> None:
     manager = make_manager()
+    manager._idle_disconnect_timeout = None
     client = MagicMock()
     client.start_notify = AsyncMock()
     client.write_gatt_char = AsyncMock()
@@ -237,6 +238,83 @@ async def test_consecutive_operations_reuse_session_and_disconnect_after_idle() 
         assert disconnect_mock.await_count == 0
         await asyncio.sleep(0.02)
         assert disconnect_mock.await_count == 1
+
+
+async def test_persistent_sync_keeps_session_for_followup_operation() -> None:
+    manager = make_manager()
+    manager.__dict__["_idle_disconnect_timeout"] = None
+    client = MagicMock(is_connected=True)
+    session = MagicMock()
+    session.state = SessionState.READY
+    session.lock = AsyncMock()
+    status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, 100, 0x12))
+    settings = MechSettings(100, -100, 0)
+
+    async def connect() -> None:
+        manager._client = client
+        manager._session = session
+        manager._transport_error = None
+        manager._status = status
+        manager._settings = settings
+
+    with (
+        patch.object(manager, "_async_connect", AsyncMock(side_effect=connect)) as connect_mock,
+        patch.object(manager, "_async_wait_for_target", AsyncMock()),
+        patch.object(manager, "_async_disconnect", AsyncMock()) as disconnect_mock,
+    ):
+        await manager.async_sync()
+        await manager.async_lock()
+
+    assert connect_mock.await_count == 1
+    assert disconnect_mock.await_count == 0
+    assert manager._idle_disconnect_task is None
+
+
+async def test_persistent_session_reconnects_after_unexpected_disconnect() -> None:
+    hass = MagicMock()
+    hass.async_create_task.side_effect = lambda coro, **_kwargs: asyncio.create_task(coro)
+    disconnected = MagicMock()
+    manager = SesameConnectionManager(
+        hass,
+        "AA:BB:CC:DD:EE:FF",
+        SECRET,
+        name="SESAME persistent test",
+        status_callback=MagicMock(),
+        disconnect_callback=disconnected,
+        idle_disconnect_timeout=None,
+        reconnect_delays=(0.0,),
+    )
+    old_client = MagicMock(is_connected=True)
+    old_client.stop_notify = AsyncMock()
+    old_client.disconnect = AsyncMock()
+    old_session = MagicMock()
+    old_session.state = SessionState.READY
+    manager._client = old_client
+    manager._session = old_session
+    manager._generation = 1
+
+    new_client = MagicMock(is_connected=True)
+    new_client.stop_notify = AsyncMock()
+    new_client.disconnect = AsyncMock()
+    new_session = MagicMock()
+    new_session.state = SessionState.READY
+
+    async def reconnect() -> None:
+        manager._client = new_client
+        manager._session = new_session
+        manager._transport_error = None
+        manager._status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, 100, 0x12))
+        manager._settings = MechSettings(100, -100, 0)
+
+    with patch.object(manager, "_async_connect", AsyncMock(side_effect=reconnect)) as connect:
+        manager._on_disconnected(old_client, 1)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+
+    disconnected.assert_called_once_with()
+    connect.assert_awaited_once()
+    assert manager._client is new_client
+    await manager.async_close()
 
 
 async def test_operation_failure_disconnects_immediately_without_idle_reuse() -> None:

@@ -42,7 +42,10 @@ def test_lock_state_is_conservative() -> None:
     settings = MechSettings(lock_position=100, unlock_position=-100, auto_lock_seconds=0)
     assert map_lock_state(status(position=100, flags=0x02 | 0x10), settings, 5) is LockState.LOCKED
     assert map_lock_state(status(position=-102, flags=0x10), settings, 5) is LockState.UNLOCKED
-    assert map_lock_state(status(position=0, flags=0x10), settings, 5) is LockState.UNKNOWN
+    assert map_lock_state(status(position=0, flags=0x10), settings, 5) is LockState.UNLOCKED
+    # Real manual turn: motor endpoint is -170, but the thumb-turn stopped at 4.
+    manual_settings = MechSettings(lock_position=100, unlock_position=-170, auto_lock_seconds=0)
+    assert map_lock_state(status(position=4, flags=0x10), manual_settings, 5) is LockState.UNLOCKED
 
 
 def test_moving_state_takes_priority_over_lock_range_flag() -> None:

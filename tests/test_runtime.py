@@ -43,6 +43,13 @@ async def test_runtime_sync_and_commands_update_snapshot(hass: HomeAssistant) ->
         await runtime.async_start()
         assert runtime.snapshot.available is True
         assert runtime.snapshot.lock_state is LockState.LOCKED
+        manager_options = cls.call_args.kwargs
+        assert manager_options["idle_disconnect_timeout"] is None
+        manager_options["disconnect_callback"]()
+        assert runtime.snapshot.available is False
+        manager_options["status_callback"](unlocked, settings)
+        assert runtime.snapshot.available is True
+        assert runtime.snapshot.lock_state is LockState.UNLOCKED
 
         await runtime.async_unlock()
         assert runtime.snapshot.lock_state is LockState.UNLOCKED

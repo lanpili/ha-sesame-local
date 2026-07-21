@@ -61,6 +61,8 @@ class SesameRuntime:
             bytes.fromhex(str(entry.data[CONF_SECRET])),
             name=f"SESAME {self.device_id[-4:]}",
             status_callback=self._on_status,
+            disconnect_callback=self._on_disconnected,
+            idle_disconnect_timeout=None,
         )
 
     async def async_start(self) -> None:
@@ -100,6 +102,11 @@ class SesameRuntime:
     @callback
     def _on_status(self, status: MechStatus, settings: MechSettings | None) -> None:
         self._apply_state(status, settings)
+
+    @callback
+    def _on_disconnected(self) -> None:
+        if not self._stopped:
+            self._set_snapshot(replace(self.snapshot, available=False))
 
     @callback
     def _apply_state(self, status: MechStatus, settings: MechSettings | None) -> None:

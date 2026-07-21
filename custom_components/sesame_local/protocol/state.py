@@ -26,8 +26,8 @@ def map_lock_state(status: MechStatus, settings: MechSettings | None, tolerance:
         raise ValueError("Position tolerance cannot be negative")
     if status.critical:
         return LockState.JAMMED
-    if not status.stopped and status.target is not None:
-        if settings is None:
+    if not status.stopped:
+        if status.target is None or settings is None:
             return LockState.UNKNOWN
         if _near(status.target, settings.lock_position, tolerance):
             return LockState.LOCKING
@@ -36,8 +36,4 @@ def map_lock_state(status: MechStatus, settings: MechSettings | None, tolerance:
         return LockState.UNKNOWN
     if status.in_lock_range:
         return LockState.LOCKED
-    if settings is None:
-        return LockState.UNKNOWN
-    if status.stopped and _near(status.position, settings.unlock_position, tolerance):
-        return LockState.UNLOCKED
-    return LockState.UNKNOWN
+    return LockState.UNLOCKED

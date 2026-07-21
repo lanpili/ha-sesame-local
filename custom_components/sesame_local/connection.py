@@ -52,20 +52,24 @@ class SesameConnectionManager:
         *,
         name: str,
         status_callback: Callable[[MechStatus, MechSettings | None], None],
+        disconnect_callback: Callable[[], None] | None = None,
         auth_timeout: float = 10.0,
         command_timeout: float = 3.0,
         motion_timeout: float = 15.0,
-        idle_disconnect_timeout: float = 8.0,
+        idle_disconnect_timeout: float | None = 8.0,
+        reconnect_delays: tuple[float, ...] = (1.0, 2.0, 5.0, 10.0, 30.0),
     ) -> None:
         self._hass = hass
         self._address = address
         self._secret = device_secret
         self._name = name
         self._status_callback = status_callback
+        self._disconnect_callback = disconnect_callback
         self._auth_timeout = auth_timeout
         self._command_timeout = command_timeout
         self._motion_timeout = motion_timeout
         self._idle_disconnect_timeout = idle_disconnect_timeout
+        self._reconnect_delays = reconnect_delays or (1.0,)
         self._operation_lock = asyncio.Lock()
         self._client: Any | None = None
         self._session: SesameSession | None = None
@@ -77,15 +81,21 @@ class SesameConnectionManager:
         self._settings: MechSettings | None = None
         self._status: MechStatus | None = None
         self._idle_disconnect_task: asyncio.Task[None] | None = None
+        self._reconnect_task: asyncio.Task[None] | None = None
+        self._closed = False
 
     async def async_sync(self) -> tuple[MechStatus, MechSettings]:
-        """Authenticate, read settings/status, then disconnect."""
+        """Authenticate and read state, retaining a persistent session when configured."""
+        self._closed = False
         async with self._operation_lock:
             try:
-                await self._async_connect()
-                return await self._async_read_state()
-            finally:
+                await self._async_ensure_connected()
+                result = await self._async_read_state()
+            except BaseException:
                 await self._async_disconnect()
+                raise
+            self._schedule_idle_disconnect()
+            return result
 
     async def async_lock(self) -> tuple[MechStatus, MechSettings]:
         return await self._async_operate(lock=True)
@@ -111,6 +121,7 @@ class SesameConnectionManager:
                 result = (self._status, self._settings)
             except BaseException:
                 await self._async_disconnect()
+                self._schedule_reconnect()
                 raise
             self._schedule_idle_disconnect()
             return result
@@ -283,6 +294,9 @@ class SesameConnectionManager:
         if self._session is not None and self._session.state is not SessionState.CLOSED:
             self._session.invalidate()
         self._status_event.set()
+        if self._disconnect_callback is not None:
+            self._disconnect_callback()
+        self._schedule_reconnect()
 
     def _require_session(self) -> SesameSession:
         if self._session is None or self._session.state is not SessionState.READY:
@@ -318,6 +332,8 @@ class SesameConnectionManager:
 
     def _schedule_idle_disconnect(self) -> None:
         self._cancel_idle_disconnect()
+        if self._idle_disconnect_timeout is None:
+            return
         self._idle_disconnect_task = self._hass.async_create_task(
             self._async_idle_disconnect(),
             name=f"SESAME Local idle disconnect: {self._name}",
@@ -326,15 +342,61 @@ class SesameConnectionManager:
     async def _async_idle_disconnect(self) -> None:
         task = asyncio.current_task()
         try:
-            await asyncio.sleep(self._idle_disconnect_timeout)
+            timeout = self._idle_disconnect_timeout
+            if timeout is None:
+                return
+            await asyncio.sleep(timeout)
             async with self._operation_lock:
                 await self._async_disconnect()
         finally:
             if self._idle_disconnect_task is task:
                 self._idle_disconnect_task = None
 
+    def _cancel_reconnect(self) -> None:
+        task = self._reconnect_task
+        self._reconnect_task = None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    def _schedule_reconnect(self) -> None:
+        if self._closed or self._idle_disconnect_timeout is not None:
+            return
+        task = self._reconnect_task
+        if task is not None and not task.done():
+            return
+        self._reconnect_task = self._hass.async_create_task(
+            self._async_reconnect(),
+            name=f"SESAME Local reconnect: {self._name}",
+        )
+
+    async def _async_reconnect(self) -> None:
+        task = asyncio.current_task()
+        attempt = 0
+        try:
+            while not self._closed:
+                delay = self._reconnect_delays[min(attempt, len(self._reconnect_delays) - 1)]
+                await asyncio.sleep(delay)
+                async with self._operation_lock:
+                    if self._closed:
+                        return
+                    try:
+                        await self._async_ensure_connected()
+                        await self._async_read_state()
+                    except SesameAuthenticationError:
+                        return
+                    except Exception:
+                        await self._async_disconnect()
+                        attempt += 1
+                        continue
+                    return
+        finally:
+            if self._reconnect_task is task:
+                self._reconnect_task = None
+
     async def async_close(self) -> None:
         """Best-effort shutdown for config-entry unload."""
+        self._closed = True
+        self._cancel_reconnect()
         async with self._operation_lock:
             self._cancel_idle_disconnect()
             await self._async_disconnect()
