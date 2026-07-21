@@ -29,4 +29,5 @@ async def async_get_config_entry_diagnostics(
             "critical": snapshot.critical,
             "rssi": snapshot.rssi,
         },
+        "connection": runtime.connection_diagnostics,
     }

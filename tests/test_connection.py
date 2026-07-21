@@ -317,6 +317,136 @@ async def test_persistent_session_reconnects_after_unexpected_disconnect() -> No
     await manager.async_close()
 
 
+@pytest.mark.parametrize("operation", ["async_sync", "async_lock", "async_unlock"])
+async def test_closed_manager_cannot_be_reopened(operation: str) -> None:
+    manager = make_manager()
+    await manager.async_close()
+
+    with patch.object(manager, "_async_connect", AsyncMock()) as connect:
+        with pytest.raises(SesameConnectionError, match="closed"):
+            await getattr(manager, operation)()
+
+    connect.assert_not_awaited()
+
+
+async def test_status_is_not_published_before_initial_handshake_is_complete() -> None:
+    callback = MagicMock()
+    manager = SesameConnectionManager(
+        MagicMock(),
+        "AA:BB:CC:DD:EE:FF",
+        SECRET,
+        name="SESAME handshake test",
+        status_callback=callback,
+    )
+    session = MagicMock()
+    manager._session = session
+    manager._generation = 1
+    status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, 100, 0x12))
+
+    manager._on_status(status, session, 1)
+
+    callback.assert_not_called()
+
+
+async def test_reconnect_retries_authentication_failure_after_valid_initial_setup() -> None:
+    hass = MagicMock()
+    hass.async_create_task.side_effect = lambda coro, **_kwargs: asyncio.create_task(coro)
+    manager = SesameConnectionManager(
+        hass,
+        "AA:BB:CC:DD:EE:FF",
+        SECRET,
+        name="SESAME reconnect auth test",
+        status_callback=MagicMock(),
+        idle_disconnect_timeout=None,
+        reconnect_delays=(0.0,),
+    )
+    status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, 100, 0x12))
+    settings = MechSettings(100, -100, 0)
+
+    with (
+        patch.object(
+            manager,
+            "_async_ensure_connected",
+            AsyncMock(side_effect=[SesameAuthenticationError("transient"), None]),
+        ) as ensure,
+        patch.object(manager, "_async_read_state", AsyncMock(return_value=(status, settings))),
+        patch.object(manager, "_async_disconnect", AsyncMock()),
+    ):
+        await manager._async_reconnect()
+
+    assert ensure.await_count == 2
+
+
+async def test_reconnect_exposes_attempts_and_last_error_for_diagnostics() -> None:
+    manager = SesameConnectionManager(
+        MagicMock(),
+        "AA:BB:CC:DD:EE:FF",
+        SECRET,
+        name="SESAME reconnect diagnostics test",
+        status_callback=MagicMock(),
+        idle_disconnect_timeout=None,
+        reconnect_delays=(0.0,),
+    )
+    status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, 100, 0x12))
+    settings = MechSettings(100, -100, 0)
+
+    with (
+        patch.object(
+            manager,
+            "_async_ensure_connected",
+            AsyncMock(side_effect=[SesameConnectionError("temporary"), None]),
+        ),
+        patch.object(manager, "_async_read_state", AsyncMock(return_value=(status, settings))),
+        patch.object(manager, "_async_disconnect", AsyncMock()),
+    ):
+        await manager._async_reconnect()
+
+    diagnostics = manager.diagnostics
+    assert diagnostics["total_reconnect_attempts"] == 2
+    assert diagnostics["consecutive_reconnect_failures"] == 0
+    assert diagnostics["last_error_type"] == "SesameConnectionError"
+
+
+def test_watchdog_recovers_when_disconnect_callback_was_missed() -> None:
+    disconnected = MagicMock()
+    manager = SesameConnectionManager(
+        MagicMock(),
+        "AA:BB:CC:DD:EE:FF",
+        SECRET,
+        name="SESAME watchdog test",
+        status_callback=MagicMock(),
+        disconnect_callback=disconnected,
+        idle_disconnect_timeout=None,
+    )
+    manager._ready = True
+    manager._client = MagicMock(is_connected=False)
+
+    with patch.object(manager, "_schedule_reconnect") as schedule:
+        manager.ensure_reconnect()
+
+    disconnected.assert_called_once_with()
+    schedule.assert_called_once_with()
+    assert manager.diagnostics["connection_state"] == "disconnected"
+
+
+async def test_close_waits_for_reconnect_task_cancellation() -> None:
+    manager = make_manager()
+    started = asyncio.Event()
+
+    async def wait_forever() -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    reconnect_task = asyncio.create_task(wait_forever())
+    manager._reconnect_task = reconnect_task
+    await started.wait()
+
+    await manager.async_close()
+
+    assert reconnect_task.done()
+    assert reconnect_task.cancelled()
+
+
 async def test_operation_failure_disconnects_immediately_without_idle_reuse() -> None:
     manager = make_manager()
     client = MagicMock(is_connected=True)

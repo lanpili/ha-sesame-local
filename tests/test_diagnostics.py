@@ -34,3 +34,5 @@ async def test_diagnostics_redacts_secret(hass: HomeAssistant) -> None:
     assert "AA:BB:CC:DD:EE:FF" not in serialized
     assert "REDACTED" in serialized
     assert result["runtime"]["listener_count"] == 0
+    assert result["connection"]["connection_state"] == "disconnected"
+    assert result["connection"]["total_reconnect_attempts"] == 0

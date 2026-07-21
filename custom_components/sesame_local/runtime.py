@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.event import async_track_time_interval
 
 from .connection import (
     SesameAuthenticationError,
@@ -55,6 +57,7 @@ class SesameRuntime:
         self.snapshot = SesameSnapshot()
         self._listeners: set[Callable[[], None]] = set()
         self._stopped = True
+        self._cancel_watchdog: Callable[[], None] | None = None
         self._manager = SesameConnectionManager(
             hass,
             self.address,
@@ -75,10 +78,21 @@ class SesameRuntime:
             raise SesameUnavailable(str(err)) from err
         self._stopped = False
         self._apply_state(status, settings)
+        self._cancel_watchdog = async_track_time_interval(
+            self.hass,
+            self._watch_connection,
+            timedelta(seconds=30),
+            name="SESAME Local connection watchdog",
+            cancel_on_shutdown=True,
+        )
 
     async def async_stop(self) -> None:
         """Idempotently stop tasks, transactions, notifications, and connection."""
         self._stopped = True
+        cancel_watchdog = self._cancel_watchdog
+        self._cancel_watchdog = None
+        if cancel_watchdog is not None:
+            cancel_watchdog()
         await self._manager.async_close()
         self._set_snapshot(replace(self.snapshot, available=False))
         self._listeners.clear()
@@ -107,6 +121,15 @@ class SesameRuntime:
     def _on_disconnected(self) -> None:
         if not self._stopped:
             self._set_snapshot(replace(self.snapshot, available=False))
+
+    @callback
+    def _watch_connection(self, _now: datetime) -> None:
+        if not self._stopped:
+            self._manager.ensure_reconnect()
+
+    @property
+    def connection_diagnostics(self) -> dict[str, str | int | bool | None]:
+        return self._manager.diagnostics
 
     @callback
     def _apply_state(self, status: MechStatus, settings: MechSettings | None) -> None:

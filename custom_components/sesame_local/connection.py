@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
@@ -17,6 +18,8 @@ from .protocol.models import MechSettings, MechStatus
 from .protocol.packets import ResultCode
 from .protocol.session import SesameSession, SessionState
 from .protocol.transaction import CommandRejectedError, SessionInvalidError
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class SesameConnectionError(Exception):
@@ -83,11 +86,45 @@ class SesameConnectionManager:
         self._idle_disconnect_task: asyncio.Task[None] | None = None
         self._reconnect_task: asyncio.Task[None] | None = None
         self._closed = False
+        self._ready = False
+        self._connection_state = "disconnected"
+        self._total_reconnect_attempts = 0
+        self._consecutive_reconnect_failures = 0
+        self._last_error_type: str | None = None
+
+    @property
+    def diagnostics(self) -> dict[str, str | int | bool | None]:
+        return {
+            "connection_state": self._connection_state,
+            "ready": self._ready,
+            "total_reconnect_attempts": self._total_reconnect_attempts,
+            "consecutive_reconnect_failures": self._consecutive_reconnect_failures,
+            "last_error_type": self._last_error_type,
+        }
+
+    def ensure_reconnect(self) -> None:
+        """Repair a missed disconnect callback or a stopped reconnect task."""
+        if self._closed or self._idle_disconnect_timeout is not None:
+            return
+        client = self._client
+        if self._ready and client is not None and bool(client.is_connected):
+            return
+        if self._ready:
+            self._ready = False
+            self._connection_state = "disconnected"
+            if self._disconnect_callback is not None:
+                self._disconnect_callback()
+        self._schedule_reconnect()
+
+    def _raise_if_closed(self) -> None:
+        if self._closed:
+            raise SesameConnectionError("Connection manager is closed")
 
     async def async_sync(self) -> tuple[MechStatus, MechSettings]:
         """Authenticate and read state, retaining a persistent session when configured."""
-        self._closed = False
+        self._raise_if_closed()
         async with self._operation_lock:
+            self._raise_if_closed()
             try:
                 await self._async_ensure_connected()
                 result = await self._async_read_state()
@@ -104,7 +141,9 @@ class SesameConnectionManager:
         return await self._async_operate(lock=False)
 
     async def _async_operate(self, *, lock: bool) -> tuple[MechStatus, MechSettings]:
+        self._raise_if_closed()
         async with self._operation_lock:
+            self._raise_if_closed()
             self._cancel_idle_disconnect()
             try:
                 await self._async_ensure_connected()
@@ -127,6 +166,7 @@ class SesameConnectionManager:
             return result
 
     async def _async_ensure_connected(self) -> None:
+        self._raise_if_closed()
         client = self._client
         session = self._session
         if (
@@ -142,11 +182,14 @@ class SesameConnectionManager:
         await self._async_connect()
 
     async def _async_connect(self) -> None:
+        self._raise_if_closed()
+        self._connection_state = "connecting"
         self._generation += 1
         generation = self._generation
         self._transport_error = None
         self._settings = None
         self._status = None
+        self._ready = False
         self._status_event.clear()
         client: Any | None = None
         last_error: Exception | None = None
@@ -177,6 +220,7 @@ class SesameConnectionManager:
         if client is None:
             raise SesameConnectionError("Unable to establish Bluetooth connection") from last_error
         self._client = client
+        self._connection_state = "authenticating"
         session = SesameSession(
             self._secret,
             GattFrameTransport(client),
@@ -202,6 +246,8 @@ class SesameConnectionManager:
                 status, settings = await session.wait_for_initial_state(timeout=self._auth_timeout)
             self._status = status
             self._settings = settings
+            self._ready = True
+            self._connection_state = "ready"
             self._status_callback(status, settings)
         except CommandRejectedError as err:
             await self._async_disconnect()
@@ -276,14 +322,15 @@ class SesameConnectionManager:
         if generation != self._generation or session is not self._session:
             return
         self._status = status
-        self._status_callback(status, self._settings)
+        if self._ready:
+            self._status_callback(status, self._settings)
         self._status_event.set()
 
     def _on_settings(self, settings: MechSettings, session: SesameSession, generation: int) -> None:
         if generation != self._generation or session is not self._session:
             return
         self._settings = settings
-        if self._status is not None:
+        if self._ready and self._status is not None:
             self._status_callback(self._status, settings)
         self._status_event.set()
 
@@ -291,6 +338,8 @@ class SesameConnectionManager:
         if generation != self._generation or client is not self._client:
             return
         self._transport_error = SesameConnectionError("Bluetooth connection was lost")
+        self._ready = False
+        self._connection_state = "disconnected"
         if self._session is not None and self._session.state is not SessionState.CLOSED:
             self._session.invalidate()
         self._status_event.set()
@@ -304,6 +353,8 @@ class SesameConnectionManager:
         return self._session
 
     async def _async_disconnect(self) -> None:
+        self._ready = False
+        self._connection_state = "closed" if self._closed else "disconnected"
         remove = self._remove_status_listener
         self._remove_status_listener = None
         if remove is not None:
@@ -364,6 +415,7 @@ class SesameConnectionManager:
         task = self._reconnect_task
         if task is not None and not task.done():
             return
+        self._connection_state = "reconnecting"
         self._reconnect_task = self._hass.async_create_task(
             self._async_reconnect(),
             name=f"SESAME Local reconnect: {self._name}",
@@ -380,14 +432,27 @@ class SesameConnectionManager:
                     if self._closed:
                         return
                     try:
+                        self._total_reconnect_attempts += 1
                         await self._async_ensure_connected()
                         await self._async_read_state()
-                    except SesameAuthenticationError:
-                        return
-                    except Exception:
+                    except Exception as err:
+                        self._consecutive_reconnect_failures += 1
+                        self._last_error_type = type(err).__name__
+                        if (
+                            self._consecutive_reconnect_failures
+                            & (self._consecutive_reconnect_failures - 1)
+                            == 0
+                        ):
+                            _LOGGER.warning(
+                                "SESAME local reconnect attempt %s failed (%s)",
+                                self._consecutive_reconnect_failures,
+                                self._last_error_type,
+                            )
                         await self._async_disconnect()
                         attempt += 1
                         continue
+                    self._consecutive_reconnect_failures = 0
+                    self._connection_state = "ready"
                     return
         finally:
             if self._reconnect_task is task:
@@ -396,7 +461,16 @@ class SesameConnectionManager:
     async def async_close(self) -> None:
         """Best-effort shutdown for config-entry unload."""
         self._closed = True
+        reconnect_task = self._reconnect_task
+        idle_disconnect_task = self._idle_disconnect_task
         self._cancel_reconnect()
+        self._cancel_idle_disconnect()
+        pending_tasks = [
+            task
+            for task in (reconnect_task, idle_disconnect_task)
+            if task is not None and task is not asyncio.current_task()
+        ]
+        if pending_tasks:
+            await asyncio.gather(*pending_tasks, return_exceptions=True)
         async with self._operation_lock:
-            self._cancel_idle_disconnect()
             await self._async_disconnect()
