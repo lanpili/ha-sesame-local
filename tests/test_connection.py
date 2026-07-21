@@ -17,6 +17,7 @@ from custom_components.sesame_local.protocol.crypto import SesameCipher, derive_
 from custom_components.sesame_local.protocol.framing import MessageType, segment_message
 from custom_components.sesame_local.protocol.models import MechSettings, MechStatus
 from custom_components.sesame_local.protocol.packets import ResultCode
+from custom_components.sesame_local.protocol.session import SessionState
 from custom_components.sesame_local.protocol.transaction import (
     CommandRejectedError,
     SessionInvalidError,
@@ -203,6 +204,58 @@ async def test_unlock_target_accepts_small_final_position_offset() -> None:
     manager._status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, -172, 0x10))
 
     await manager._async_wait_for_target(lock=False)
+
+
+async def test_consecutive_operations_reuse_session_and_disconnect_after_idle() -> None:
+    manager = make_manager()
+    manager._idle_disconnect_timeout = 0.01
+    manager._hass.async_create_task.side_effect = lambda coro, **_kwargs: asyncio.create_task(coro)
+    client = MagicMock(is_connected=True)
+    session = MagicMock()
+    session.state = SessionState.READY
+    session.lock = AsyncMock()
+    session.unlock = AsyncMock()
+    status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, 100, 0x12))
+    settings = MechSettings(100, -100, 0)
+
+    async def connect() -> None:
+        manager._client = client
+        manager._session = session
+        manager._transport_error = None
+        manager._status = status
+        manager._settings = settings
+
+    with (
+        patch.object(manager, "_async_connect", AsyncMock(side_effect=connect)) as connect_mock,
+        patch.object(manager, "_async_wait_for_target", AsyncMock()),
+        patch.object(manager, "_async_disconnect", AsyncMock()) as disconnect_mock,
+    ):
+        await manager.async_lock()
+        await manager.async_unlock()
+
+        assert connect_mock.await_count == 1
+        assert disconnect_mock.await_count == 0
+        await asyncio.sleep(0.02)
+        assert disconnect_mock.await_count == 1
+
+
+async def test_operation_failure_disconnects_immediately_without_idle_reuse() -> None:
+    manager = make_manager()
+    client = MagicMock(is_connected=True)
+    session = MagicMock()
+    session.state = SessionState.READY
+    session.lock = AsyncMock(side_effect=SesameConnectionError("command failed"))
+    manager._client = client
+    manager._session = session
+    manager._status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, -100, 0x10))
+    manager._settings = MechSettings(100, -100, 0)
+
+    with patch.object(manager, "_async_disconnect", AsyncMock()) as disconnect_mock:
+        with pytest.raises(SesameConnectionError, match="command failed"):
+            await manager.async_lock()
+
+    disconnect_mock.assert_awaited_once()
+    manager._hass.async_create_task.assert_not_called()
 
 
 async def _connect_with_auth_failure(error: Exception) -> None:

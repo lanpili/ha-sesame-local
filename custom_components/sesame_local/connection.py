@@ -42,7 +42,7 @@ class GattFrameTransport:
 
 
 class SesameConnectionManager:
-    """Use a fresh authenticated BLE session for each serialized operation."""
+    """Serialize operations and briefly reuse a healthy authenticated BLE session."""
 
     def __init__(
         self,
@@ -55,6 +55,7 @@ class SesameConnectionManager:
         auth_timeout: float = 10.0,
         command_timeout: float = 3.0,
         motion_timeout: float = 15.0,
+        idle_disconnect_timeout: float = 8.0,
     ) -> None:
         self._hass = hass
         self._address = address
@@ -64,6 +65,7 @@ class SesameConnectionManager:
         self._auth_timeout = auth_timeout
         self._command_timeout = command_timeout
         self._motion_timeout = motion_timeout
+        self._idle_disconnect_timeout = idle_disconnect_timeout
         self._operation_lock = asyncio.Lock()
         self._client: Any | None = None
         self._session: SesameSession | None = None
@@ -74,6 +76,7 @@ class SesameConnectionManager:
         self._transport_error: Exception | None = None
         self._settings: MechSettings | None = None
         self._status: MechStatus | None = None
+        self._idle_disconnect_task: asyncio.Task[None] | None = None
 
     async def async_sync(self) -> tuple[MechStatus, MechSettings]:
         """Authenticate, read settings/status, then disconnect."""
@@ -92,8 +95,9 @@ class SesameConnectionManager:
 
     async def _async_operate(self, *, lock: bool) -> tuple[MechStatus, MechSettings]:
         async with self._operation_lock:
+            self._cancel_idle_disconnect()
             try:
-                await self._async_connect()
+                await self._async_ensure_connected()
                 await self._async_read_state()
                 session = self._require_session()
                 self._status_event.clear()
@@ -104,9 +108,27 @@ class SesameConnectionManager:
                 await self._async_wait_for_target(lock=lock)
                 if self._status is None or self._settings is None:
                     raise TargetNotReachedError("Final mechanical state is unavailable")
-                return self._status, self._settings
-            finally:
+                result = (self._status, self._settings)
+            except BaseException:
                 await self._async_disconnect()
+                raise
+            self._schedule_idle_disconnect()
+            return result
+
+    async def _async_ensure_connected(self) -> None:
+        client = self._client
+        session = self._session
+        if (
+            client is not None
+            and bool(client.is_connected)
+            and session is not None
+            and session.state is SessionState.READY
+            and self._transport_error is None
+        ):
+            return
+        if client is not None or session is not None:
+            await self._async_disconnect()
+        await self._async_connect()
 
     async def _async_connect(self) -> None:
         self._generation += 1
@@ -288,7 +310,31 @@ class SesameConnectionManager:
             with suppress(Exception):
                 await client.disconnect()
 
+    def _cancel_idle_disconnect(self) -> None:
+        task = self._idle_disconnect_task
+        self._idle_disconnect_task = None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    def _schedule_idle_disconnect(self) -> None:
+        self._cancel_idle_disconnect()
+        self._idle_disconnect_task = self._hass.async_create_task(
+            self._async_idle_disconnect(),
+            name=f"SESAME Local idle disconnect: {self._name}",
+        )
+
+    async def _async_idle_disconnect(self) -> None:
+        task = asyncio.current_task()
+        try:
+            await asyncio.sleep(self._idle_disconnect_timeout)
+            async with self._operation_lock:
+                await self._async_disconnect()
+        finally:
+            if self._idle_disconnect_task is task:
+                self._idle_disconnect_task = None
+
     async def async_close(self) -> None:
         """Best-effort shutdown for config-entry unload."""
         async with self._operation_lock:
+            self._cancel_idle_disconnect()
             await self._async_disconnect()
