@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.7 — 2026-07-23
+
+- Label local BLE lock and unlock actions as `Home Assistant` in the SESAME app history instead of leaving the actor unnamed.
+- Preserve pure-local operation: the label uses the official OS3 Android-BLE history-tag format and does not add CANDY HOUSE cloud authentication.
+
 ## 0.1.0-alpha.6 — 2026-07-23
 
 - Add a diagnostic Bluetooth signal-strength sensor using the RSSI from the latest matching SESAME advertisement received through Home Assistant's selected Bluetooth path.

@@ -23,7 +23,10 @@ ITEM_MECH_SETTINGS = 80
 ITEM_MECH_STATUS = 81
 ITEM_LOCK = 82
 ITEM_UNLOCK = 83
-DEFAULT_HISTORY_TAG = b"\x00\x0e"
+# Official SESAME OS3 Android-BLE history-tag type (0x000e), followed by a
+# human-readable source name.  Keeping this below the 20-byte protocol limit
+# makes actions identifiable in the SESAME app without cloud-account binding.
+DEFAULT_HISTORY_TAG = b"\x00\x0eHome Assistant"
 
 
 class FrameTransport(Protocol):
