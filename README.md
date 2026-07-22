@@ -1,5 +1,7 @@
 # ha-sesame-local
 
+**English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
+
 Security-first, clean-room Home Assistant integration for controlling a CANDY HOUSE SESAME directly over local Bluetooth.
 
 > **Alpha software.** Tested with one SESAME 5 and Home Assistant 2026.7. Keep the official app, a physical key, SESAME Touch, or Hub 3 + Matter available as a fallback. Do not make this the only way to enter a property.
