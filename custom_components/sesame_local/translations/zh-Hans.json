@@ -55,7 +55,8 @@
     "sensor": {
       "estimated_battery": {"name": "估算电量"},
       "battery_voltage": {"name": "电池电压"},
-      "battery_raw": {"name": "电池原始值"}
+      "battery_raw": {"name": "电池原始值"},
+      "bluetooth_signal_strength": {"name": "蓝牙信号强度"}
     },
     "binary_sensor": {
       "low_battery": {"name": "低电量"}

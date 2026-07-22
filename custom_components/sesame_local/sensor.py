@@ -6,7 +6,12 @@ from typing import override
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfElectricPotential
+from homeassistant.const import (
+    PERCENTAGE,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    EntityCategory,
+    UnitOfElectricPotential,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -34,6 +39,7 @@ async def async_setup_entry(
             SesameEstimatedBatterySensor(entry.runtime_data),
             SesameBatteryVoltageSensor(entry.runtime_data),
             SesameBatteryRawSensor(entry.runtime_data),
+            SesameBluetoothSignalStrengthSensor(entry.runtime_data),
         ]
     )
 
@@ -126,3 +132,57 @@ class SesameBatteryRawSensor(_SesameBatterySensorBase):
     @override
     def native_value(self) -> int | None:
         return self._runtime.snapshot.battery_raw
+
+
+class SesameBluetoothSignalStrengthSensor(SensorEntity):
+    """Expose the RSSI from the latest matching SESAME advertisement."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "bluetooth_signal_strength"
+    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, runtime: SesameRuntime) -> None:
+        self._runtime = runtime
+        self._attr_unique_id = f"{runtime.device_id}_bluetooth_signal_strength"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, runtime.device_id)},
+            manufacturer="CANDY HOUSE",
+            model="SESAME 5",
+            name="SESAME 5 Local",
+        )
+
+    @property
+    @override
+    def available(self) -> bool:
+        return self._runtime.snapshot.rssi is not None
+
+    @property
+    @override
+    def native_value(self) -> int | None:
+        return self._runtime.snapshot.rssi
+
+    @property
+    @override
+    def icon(self) -> str:
+        rssi = self._runtime.snapshot.rssi
+        if rssi is None or rssi < -90:
+            return "mdi:network-strength-off"
+        if rssi < -80:
+            return "mdi:network-strength-1"
+        if rssi < -70:
+            return "mdi:network-strength-2"
+        if rssi < -60:
+            return "mdi:network-strength-3"
+        return "mdi:network-strength-4"
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._runtime.add_listener(self._handle_update))
+
+    @callback
+    def _handle_update(self) -> None:
+        self.async_write_ha_state()

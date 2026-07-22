@@ -17,6 +17,7 @@ Security-first, clean-room Home Assistant integration for controlling a CANDY HO
   - **Event-driven:** uses `has_history` only as a refresh hint, never reads or deletes history, with periodic fallback
   - **Periodic:** connects only on the configured interval or for a command
 - Smoothed estimated battery percentage, live voltage, raw ADC diagnostic, and low-battery binary sensor
+- Bluetooth signal-strength diagnostic with four native mobile-style bars from the latest matching advertisement; persistent GATT sessions may retain the last value while normal advertising is paused
 - Connection/retry diagnostics, watchdog recovery, serialized multi-lock handshakes
 - English, Simplified Chinese, and Japanese UI
 - Standard Home Assistant reauthentication flow

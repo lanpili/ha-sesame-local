@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.1.0-alpha.4 — unreleased
+## 0.1.0-alpha.6 — 2026-07-23
+
+- Add a diagnostic Bluetooth signal-strength sensor using the RSSI from the latest matching SESAME advertisement received through Home Assistant's selected Bluetooth path.
+- Render the sensor with four native mobile-style signal bars that change at -60, -70, -80, and -90 dBm thresholds.
+- Keep the RSSI semantics explicit: a persistent GATT connection may suppress ordinary advertisements, so the sensor can retain its last observed value rather than update continuously.
+
+## 0.1.0-alpha.5 — 2026-07-22
+
+- Register shutdown cleanup with Home Assistant so reconnect and refresh tasks are cancelled and awaited cleanly during shutdown.
+
+## 0.1.0-alpha.4 — 2026-07-21
 
 - Add persistent, event-hint with periodic fallback, and periodic connection policies through a Home Assistant `OptionsFlowWithReload` flow.
 - Subscribe to connectable FD81 advertisements by stable SESAME UUID, refresh changing BLE addresses at runtime, and wake an existing reconnect loop when the target returns.
