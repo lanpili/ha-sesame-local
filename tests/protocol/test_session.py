@@ -5,7 +5,12 @@ import asyncio
 import pytest
 
 from custom_components.sesame_local.protocol.crypto import SesameCipher, derive_session_key
-from custom_components.sesame_local.protocol.framing import FrameError, MessageType, segment_message
+from custom_components.sesame_local.protocol.framing import (
+    FrameError,
+    MessageType,
+    Reassembler,
+    segment_message,
+)
 from custom_components.sesame_local.protocol.models import MechSettings, MechStatus
 from custom_components.sesame_local.protocol.packets import PacketError
 from custom_components.sesame_local.protocol.session import SesameSession, SessionState
@@ -58,17 +63,26 @@ async def test_authenticate_and_publish_mech_status() -> None:
     remove()
 
 
+@pytest.mark.parametrize(("operation", "item_code"), [("lock", 82), ("unlock", 83)])
 @pytest.mark.asyncio
-async def test_lock_is_encrypted_and_waits_for_matching_response() -> None:
+async def test_lock_actions_include_home_assistant_history_tag(
+    operation: str, item_code: int
+) -> None:
     session, transport, device_cipher = await authenticated_session()
     transport.frames.clear()
     transport.written.clear()
 
-    task = asyncio.create_task(session.lock(timeout=0.2))
+    task = asyncio.create_task(getattr(session, operation)(timeout=0.2))
     await transport.written.wait()
-    assert transport.frames[0][0] == 0x05
+    reassembler = Reassembler()
+    command = None
+    for frame in transport.frames:
+        command = reassembler.feed(frame) or command
+    assert command is not None
+    assert command.message_type is MessageType.CIPHER
+    assert device_cipher.decrypt(command.payload) == bytes([item_code]) + b"\x00\x0eHome Assistant"
 
-    response = device_cipher.encrypt(bytes([7, 82, 0]))
+    response = device_cipher.encrypt(bytes([7, item_code, 0]))
     session.feed_frame(segment_message(response, MessageType.CIPHER)[0])
     await task
 
