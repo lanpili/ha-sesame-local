@@ -10,6 +10,7 @@ from typing import Any
 
 
 async def async_setup_entry(hass: Any, entry: Any) -> bool:
+    from homeassistant.core import HassJob
     from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
     from .const import PLATFORMS
@@ -24,6 +25,11 @@ async def async_setup_entry(hass: Any, entry: Any) -> bool:
         await runtime.async_start()
         entry.runtime_data = runtime
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        entry.async_on_unload(
+            hass.async_add_shutdown_job(
+                HassJob(runtime.async_stop, "SESAME Local shutdown cleanup")
+            )
+        )
     except SesameAuthenticationFailed as err:
         await runtime.async_stop()
         raise ConfigEntryAuthFailed(str(err)) from err
