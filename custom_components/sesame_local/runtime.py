@@ -85,6 +85,8 @@ class SesameRuntime:
         self.snapshot = SesameSnapshot()
         self._listeners: set[Callable[[], None]] = set()
         self._stopped = True
+        self._stop_lock = asyncio.Lock()
+        self._stop_complete = False
         self._cancel_watchdog: Callable[[], None] | None = None
         self._cancel_bluetooth: Callable[[], None] | None = None
         self._cancel_sync_timer: Callable[[], None] | None = None
@@ -147,27 +149,31 @@ class SesameRuntime:
 
     async def async_stop(self) -> None:
         """Idempotently stop tasks, transactions, notifications, and connection."""
-        self._stopped = True
-        cancel_watchdog = self._cancel_watchdog
-        self._cancel_watchdog = None
-        if cancel_watchdog is not None:
-            cancel_watchdog()
-        cancel_bluetooth = self._cancel_bluetooth
-        self._cancel_bluetooth = None
-        if cancel_bluetooth is not None:
-            cancel_bluetooth()
-        cancel_sync_timer = self._cancel_sync_timer
-        self._cancel_sync_timer = None
-        if cancel_sync_timer is not None:
-            cancel_sync_timer()
-        refresh_task = self._refresh_task
-        self._refresh_task = None
-        if refresh_task is not None and not refresh_task.done():
-            refresh_task.cancel()
-            await asyncio.gather(refresh_task, return_exceptions=True)
-        await self._manager.async_close()
-        self._set_snapshot(replace(self.snapshot, available=False))
-        self._listeners.clear()
+        async with self._stop_lock:
+            if self._stop_complete:
+                return
+            self._stopped = True
+            cancel_watchdog = self._cancel_watchdog
+            self._cancel_watchdog = None
+            if cancel_watchdog is not None:
+                cancel_watchdog()
+            cancel_bluetooth = self._cancel_bluetooth
+            self._cancel_bluetooth = None
+            if cancel_bluetooth is not None:
+                cancel_bluetooth()
+            cancel_sync_timer = self._cancel_sync_timer
+            self._cancel_sync_timer = None
+            if cancel_sync_timer is not None:
+                cancel_sync_timer()
+            refresh_task = self._refresh_task
+            self._refresh_task = None
+            if refresh_task is not None and not refresh_task.done():
+                refresh_task.cancel()
+                await asyncio.gather(refresh_task, return_exceptions=True)
+            await self._manager.async_close()
+            self._set_snapshot(replace(self.snapshot, available=False))
+            self._listeners.clear()
+            self._stop_complete = True
 
     async def async_lock(self) -> None:
         try:
