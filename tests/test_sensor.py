@@ -4,13 +4,18 @@ from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
-from homeassistant.const import PERCENTAGE, UnitOfElectricPotential
+from homeassistant.const import (
+    PERCENTAGE,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    UnitOfElectricPotential,
+)
 
 from custom_components.sesame_local.protocol.state import LockState
 from custom_components.sesame_local.runtime import SesameSnapshot
 from custom_components.sesame_local.sensor import (
     SesameBatteryRawSensor,
     SesameBatteryVoltageSensor,
+    SesameBluetoothSignalStrengthSensor,
     SesameEstimatedBatterySensor,
     battery_voltage,
     estimate_battery_percentage,
@@ -62,3 +67,21 @@ def test_estimated_battery_sensor_exposes_percentage_and_voltage() -> None:
     raw = SesameBatteryRawSensor(runtime)
     assert raw.native_value == 3037
     assert raw.entity_registry_enabled_default is False
+
+
+def test_bluetooth_signal_sensor_exposes_last_advertisement_rssi() -> None:
+    runtime = MagicMock()
+    runtime.device_id = "00112233-4455-6677-8899-aabbccddeeff"
+    runtime.snapshot = SesameSnapshot(rssi=-80)
+
+    entity = SesameBluetoothSignalStrengthSensor(runtime)
+
+    assert entity.native_value == -80
+    assert entity.native_unit_of_measurement == SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+    assert entity.device_class is SensorDeviceClass.SIGNAL_STRENGTH
+    assert entity.state_class is SensorStateClass.MEASUREMENT
+    assert entity.available is True
+
+    runtime.snapshot = SesameSnapshot(rssi=None)
+    assert entity.native_value is None
+    assert entity.available is False

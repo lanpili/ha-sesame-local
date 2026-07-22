@@ -55,7 +55,8 @@
     "sensor": {
       "estimated_battery": {"name": "推定バッテリー残量"},
       "battery_voltage": {"name": "バッテリー電圧"},
-      "battery_raw": {"name": "バッテリーADC生値"}
+      "battery_raw": {"name": "バッテリーADC生値"},
+      "bluetooth_signal_strength": {"name": "Bluetooth信号強度"}
     },
     "binary_sensor": {
       "low_battery": {"name": "バッテリー低下"}

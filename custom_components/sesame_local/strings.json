@@ -55,7 +55,8 @@
     "sensor": {
       "estimated_battery": {"name": "Estimated battery"},
       "battery_voltage": {"name": "Battery voltage"},
-      "battery_raw": {"name": "Battery raw ADC"}
+      "battery_raw": {"name": "Battery raw ADC"},
+      "bluetooth_signal_strength": {"name": "Bluetooth signal strength"}
     },
     "binary_sensor": {
       "low_battery": {"name": "Low battery"}
