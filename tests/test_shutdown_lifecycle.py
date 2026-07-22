@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import patch
 
-import sesame_local
-from sesame_local.runtime import SesameRuntime
+from custom_components import sesame_local
+from custom_components.sesame_local.runtime import SesameRuntime
 
 
 class _FakeRuntime:
@@ -72,7 +73,7 @@ class ShutdownLifecycleTest(unittest.IsolatedAsyncioTestCase):
         hass = _FakeHass()
         entry = _FakeEntry()
 
-        with patch("sesame_local.runtime.SesameRuntime", _FakeRuntime):
+        with patch("custom_components.sesame_local.runtime.SesameRuntime", _FakeRuntime):
             self.assertTrue(await sesame_local.async_setup_entry(hass, entry))
 
         self.assertEqual(len(hass.shutdown_jobs), 1)
@@ -86,7 +87,7 @@ class ShutdownLifecycleTest(unittest.IsolatedAsyncioTestCase):
         hass = _FakeHass()
         entry = _FakeEntry()
 
-        with patch("sesame_local.runtime.SesameRuntime", _FakeRuntime):
+        with patch("custom_components.sesame_local.runtime.SesameRuntime", _FakeRuntime):
             self.assertTrue(await sesame_local.async_setup_entry(hass, entry))
 
         self.assertEqual(len(entry.unload_callbacks), 1)
@@ -109,7 +110,7 @@ class ShutdownLifecycleTest(unittest.IsolatedAsyncioTestCase):
         )
         runtime = SesameRuntime(SimpleNamespace(), entry)
         manager = _BlockingManager()
-        runtime._manager = manager
+        runtime._manager = cast(Any, manager)
         runtime._stopped = False
 
         import asyncio

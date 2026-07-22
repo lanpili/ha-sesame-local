@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ha-sesame-local"
-version = "0.1.0a4"
+version = "0.1.0a5"
 description = "Clean-room local Bluetooth integration for CANDY HOUSE SESAME devices"
 readme = "README.md"
 requires-python = ">=3.14.2"
