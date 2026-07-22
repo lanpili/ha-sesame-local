@@ -3,6 +3,7 @@
 ## 0.1.0-alpha.6 — 2026-07-23
 
 - Add a diagnostic Bluetooth signal-strength sensor using the RSSI from the latest matching SESAME advertisement received through Home Assistant's selected Bluetooth path.
+- Render the sensor with four native mobile-style signal bars that change at -60, -70, -80, and -90 dBm thresholds.
 - Keep the RSSI semantics explicit: a persistent GATT connection may suppress ordinary advertisements, so the sensor can retain its last observed value rather than update continuously.
 
 ## 0.1.0-alpha.5 — 2026-07-22

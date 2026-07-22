@@ -165,6 +165,20 @@ class SesameBluetoothSignalStrengthSensor(SensorEntity):
     def native_value(self) -> int | None:
         return self._runtime.snapshot.rssi
 
+    @property
+    @override
+    def icon(self) -> str:
+        rssi = self._runtime.snapshot.rssi
+        if rssi is None or rssi < -90:
+            return "mdi:network-strength-off"
+        if rssi < -80:
+            return "mdi:network-strength-1"
+        if rssi < -70:
+            return "mdi:network-strength-2"
+        if rssi < -60:
+            return "mdi:network-strength-3"
+        return "mdi:network-strength-4"
+
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         self.async_on_remove(self._runtime.add_listener(self._handle_update))

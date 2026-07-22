@@ -85,3 +85,30 @@ def test_bluetooth_signal_sensor_exposes_last_advertisement_rssi() -> None:
     runtime.snapshot = SesameSnapshot(rssi=None)
     assert entity.native_value is None
     assert entity.available is False
+
+
+@pytest.mark.parametrize(
+    ("rssi", "expected_icon"),
+    [
+        (None, "mdi:network-strength-off"),
+        (-91, "mdi:network-strength-off"),
+        (-90, "mdi:network-strength-1"),
+        (-81, "mdi:network-strength-1"),
+        (-80, "mdi:network-strength-2"),
+        (-71, "mdi:network-strength-2"),
+        (-70, "mdi:network-strength-3"),
+        (-61, "mdi:network-strength-3"),
+        (-60, "mdi:network-strength-4"),
+        (-40, "mdi:network-strength-4"),
+    ],
+)
+def test_bluetooth_signal_sensor_uses_mobile_signal_bars(
+    rssi: int | None, expected_icon: str
+) -> None:
+    runtime = MagicMock()
+    runtime.device_id = "00112233-4455-6677-8899-aabbccddeeff"
+    runtime.snapshot = SesameSnapshot(rssi=rssi)
+
+    entity = SesameBluetoothSignalStrengthSensor(runtime)
+
+    assert entity.icon == expected_icon
