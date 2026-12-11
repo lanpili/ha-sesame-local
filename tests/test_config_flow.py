@@ -13,6 +13,10 @@ from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.sesame_local.config_flow import async_validate_device
+from custom_components.sesame_local.connection import (
+    SesameAuthenticationError,
+    SesameConnectionError,
+)
 from custom_components.sesame_local.const import (
     CONF_CONNECTION_MODE,
     CONF_QR_CODE,
@@ -36,7 +40,7 @@ def make_uri() -> str:
 
 async def test_user_flow_creates_redacted_entry(hass: HomeAssistant) -> None:
     with patch(
-        "custom_components.sesame_local.config_flow.async_validate_device",
+        "custom_components.sesame_local.config_flow.async_validate_key",
         AsyncMock(return_value="AA:BB:CC:DD:EE:FF"),
     ):
         result = await hass.config_entries.flow.async_init(
@@ -49,6 +53,32 @@ async def test_user_flow_creates_redacted_entry(hass: HomeAssistant) -> None:
     assert result["result"].unique_id == "00112233-4455-6677-8899-aabbccddeeff"
     assert CONF_QR_CODE not in result["data"]
     assert result["data"]["secret"] == bytes(range(16)).hex()
+
+
+@pytest.mark.parametrize(
+    ("error", "form_error"),
+    [
+        (SesameAuthenticationError("rejected"), "invalid_auth"),
+        (SesameConnectionError("offline"), "cannot_find_device"),
+    ],
+)
+async def test_user_flow_validates_credentials_before_saving(
+    hass: HomeAssistant, error: SesameConnectionError, form_error: str
+) -> None:
+    with patch(
+        "custom_components.sesame_local.config_flow.async_validate_key",
+        AsyncMock(side_effect=error),
+    ) as validate:
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": config_entries.SOURCE_USER},
+            data={CONF_QR_CODE: make_uri()},
+        )
+
+    validate.assert_awaited_once_with(hass, parse_share_uri(make_uri()))
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": form_error}
+    assert not hass.config_entries.async_entries(DOMAIN)
 
 
 async def test_invalid_qr_returns_form_error(hass: HomeAssistant) -> None:
@@ -69,9 +99,9 @@ async def test_duplicate_uuid_aborts(hass: HomeAssistant) -> None:
     )
     entry.add_to_hass(hass)
     with patch(
-        "custom_components.sesame_local.config_flow.async_validate_device",
-        AsyncMock(return_value="AA:BB:CC:DD:EE:FF"),
-    ):
+        "custom_components.sesame_local.config_flow.async_validate_key",
+        AsyncMock(),
+    ) as validate:
         result = await hass.config_entries.flow.async_init(
             DOMAIN,
             context={"source": config_entries.SOURCE_USER},
@@ -79,6 +109,7 @@ async def test_duplicate_uuid_aborts(hass: HomeAssistant) -> None:
         )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+    validate.assert_not_awaited()
 
 
 async def test_real_fd81_advertisement_matches_qr_identity_only_on_sesame_service(

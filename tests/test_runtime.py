@@ -86,6 +86,11 @@ async def test_runtime_sync_and_commands_update_snapshot(hass: HomeAssistant) ->
         assert runtime.snapshot.lock_state is LockState.UNLOCKED
         await runtime.async_lock()
         assert runtime.snapshot.lock_state is LockState.LOCKED
+        with patch.object(type(entry), "async_start_reauth") as reauth:
+            manager_options["authentication_failure_callback"]()
+            manager_options["authentication_failure_callback"]()
+            reauth.assert_called_once_with(hass)
+        assert not runtime.snapshot.available
         await runtime.async_stop()
         manager.async_close.assert_awaited_once()
         cancel_watchdog.assert_called_once_with()

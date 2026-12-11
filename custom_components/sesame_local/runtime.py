@@ -92,6 +92,9 @@ class SesameRuntime:
         self._cancel_sync_timer: Callable[[], None] | None = None
         self._refresh_task: asyncio.Task[None] | None = None
         self._has_history = False
+        self._authentication_failed = False
+        self._refresh_retry_at = 0.0
+        self._refresh_retry_delay = 1.0
         self._manager = SesameConnectionManager(
             hass,
             self.address,
@@ -99,6 +102,7 @@ class SesameRuntime:
             name=f"SESAME {self.device_id[-4:]}",
             status_callback=self._on_status,
             disconnect_callback=self._on_disconnected,
+            authentication_failure_callback=self._on_authentication_failed,
             idle_disconnect_timeout=(
                 None if self.connection_mode == CONNECTION_MODE_PERSISTENT else 3.0
             ),
@@ -201,6 +205,14 @@ class SesameRuntime:
             self._set_snapshot(replace(self.snapshot, available=False))
 
     @callback
+    def _on_authentication_failed(self) -> None:
+        if self._stopped or self._authentication_failed:
+            return
+        self._authentication_failed = True
+        self._set_snapshot(replace(self.snapshot, available=False))
+        self.entry.async_start_reauth(self.hass)
+
+    @callback
     def _watch_connection(self, _now: datetime) -> None:
         if not self._stopped:
             self._manager.ensure_reconnect()
@@ -228,16 +240,14 @@ class SesameRuntime:
         self._set_snapshot(replace(self.snapshot, rssi=service_info.rssi))
         previous_has_history = self._has_history
         self._has_history = advertisement.has_history
-        if (
-            self.connection_mode == CONNECTION_MODE_EVENT
-            and advertisement.has_history
-            and not previous_has_history
+        if self.connection_mode == CONNECTION_MODE_EVENT and (
+            not self.snapshot.available or (advertisement.has_history and not previous_has_history)
         ):
             self._schedule_refresh()
 
     @callback
     def _event_fallback(self, _now: datetime) -> None:
-        if self._has_history:
+        if self._has_history or not self.snapshot.available:
             self._schedule_refresh()
 
     @callback
@@ -246,7 +256,12 @@ class SesameRuntime:
 
     @callback
     def _schedule_refresh(self) -> None:
-        if self._stopped or (self._refresh_task is not None and not self._refresh_task.done()):
+        if (
+            self._stopped
+            or self._authentication_failed
+            or (self._refresh_task is not None and not self._refresh_task.done())
+            or self.hass.loop.time() < self._refresh_retry_at
+        ):
             return
         task = self.hass.async_create_task(self._async_refresh(), name="SESAME Local state refresh")
         self._refresh_task = task
@@ -261,6 +276,8 @@ class SesameRuntime:
         try:
             status, settings = await self._manager.async_sync()
         except Exception:
+            self._refresh_retry_at = self.hass.loop.time() + self._refresh_retry_delay
+            self._refresh_retry_delay = min(self._refresh_retry_delay * 2, 30.0)
             self._set_snapshot(replace(self.snapshot, available=False))
             return
         self._apply_state(status, settings)
@@ -271,6 +288,8 @@ class SesameRuntime:
 
     @callback
     def _apply_state(self, status: MechStatus, settings: MechSettings | None) -> None:
+        self._refresh_retry_at = 0.0
+        self._refresh_retry_delay = 1.0
         self._set_snapshot(
             SesameSnapshot(
                 available=not self._stopped,
@@ -302,6 +321,8 @@ class SesameRuntime:
 
     @callback
     def _set_snapshot(self, snapshot: SesameSnapshot) -> None:
+        if self.snapshot == snapshot:
+            return
         self.snapshot = snapshot
         for listener in tuple(self._listeners):
             listener()

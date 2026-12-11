@@ -46,6 +46,7 @@ async def async_setup_entry(
 
 class _SesameBatterySensorBase(SensorEntity):
     _attr_has_entity_name = True
+    _attr_should_poll = False
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
@@ -138,6 +139,7 @@ class SesameBluetoothSignalStrengthSensor(SensorEntity):
     """Expose the RSSI from the latest matching SESAME advertisement."""
 
     _attr_has_entity_name = True
+    _attr_should_poll = False
     _attr_translation_key = "bluetooth_signal_strength"
     _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
     _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT

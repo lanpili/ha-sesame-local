@@ -26,6 +26,7 @@ async def async_setup_entry(
 
 class SesameLocalLock(LockEntity):
     _attr_has_entity_name = True
+    _attr_should_poll = False
     _attr_name = None
 
     def __init__(self, runtime: SesameRuntime) -> None:

@@ -28,6 +28,8 @@ Registration, reset, DFU, history deletion, cloud unlock, automatic unlock, and 
 
 ## Installation
 
+Requires Home Assistant Core 2026.7.2 or later. See [project status](PROJECT_STATUS.md) for hardware validation.
+
 ### HACS custom repository
 
 1. In HACS, add `https://github.com/lanpili/ha-sesame-local` as an **Integration** custom repository.
@@ -35,6 +37,7 @@ Registration, reset, DFU, history deletion, cloud unlock, automatic unlock, and 
 3. Restart Home Assistant.
 4. Open **Settings → Devices & services → Add integration → SESAME Local**.
 5. Paste the SESAME share QR URI while the lock is advertising and reachable by a Home Assistant Bluetooth adapter/proxy.
+   The integration verifies the key over Bluetooth before saving it.
 
 ### Manual
 
@@ -43,7 +46,7 @@ Copy `custom_components/sesame_local/` into Home Assistant's `/config/custom_com
 ## Connection policy guidance
 
 - Use **Persistent** when local manual operation and immediate status are the priority.
-- Use **Event-driven** to reduce BLE occupation while retaining prompt refresh when the lock raises a history hint. The integration does not consume the history record, so a low-frequency fallback remains necessary when the bit stays set.
+- Use **Event-driven** to reduce BLE occupancy. A history hint prompts a state refresh, and a matching advertisement can also prompt recovery when the entity is unavailable. The periodic fallback covers a history hint that stays set and recovery attempts that are still pending.
 - Use **Periodic** for multiple locks or constrained adapters where connection efficiency matters more than immediate manual-state updates.
 
 Options are applied by automatically reloading only this config entry; a full Home Assistant restart is not required.
