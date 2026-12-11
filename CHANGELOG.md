@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.8 — 2026-12-11
 
 - Restore event-driven state after a lock returns to Bluetooth range, including advertisements without a history hint. Apply bounded backoff to failed refreshes.
 - Verify local credentials before first setup and prompt for reauthentication after explicit credential rejection during operation.

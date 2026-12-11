@@ -4,7 +4,7 @@
 
 ## 当前版本
 
-- 最近发布版本为 `0.1.0-alpha.7`。开发中的改动列在 [Changelog](CHANGELOG.md) 的 `Unreleased`。
+- 当前版本为 `0.1.0-alpha.8`。版本改动见 [Changelog](CHANGELOG.md)。
 - 最低支持 Home Assistant Core `2026.7.2`。CI 对最低版本运行完整测试，并在 `2026.12.2` 上验证锁服务恢复、连接和协议。
 - 目标设备仍严格限定为 SESAME 5（广播 model 5）；不把 Hub 3（model 13）或其他未验证型号当作门锁。
 - 集成完全使用本地 BLE，不读取 Matter、Hub 3 或云端门锁状态。
@@ -34,9 +34,9 @@
 | 环境或场景 | 版本 | 结果 |
 | --- | --- | --- |
 | 一台 SESAME 5 | HA 2026.7 | 已有早期实测记录，详见 README。 |
-| 本机蓝牙，离开范围后返回 | Unreleased | 待真机验证。 |
-| ESPHome Bluetooth Proxy，断线后恢复 | Unreleased | 待真机验证。 |
-| 手机官方 App 抢占连接后释放 | Unreleased | 待真机验证。 |
+| 本机蓝牙，离开范围后返回 | 0.1.0-alpha.8 | 待真机验证。 |
+| ESPHome Bluetooth Proxy，断线后恢复 | 0.1.0-alpha.8 | 待真机验证。 |
+| 手机官方 App 抢占连接后释放 | 0.1.0-alpha.8 | 待真机验证。 |
 
 2026-07-21 的排查记录显示，当时的 HA 容器只发现 model 13，未发现 SESAME 5（model 5）。
 
