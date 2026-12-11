@@ -348,33 +348,38 @@ async def test_status_is_not_published_before_initial_handshake_is_complete() ->
     callback.assert_not_called()
 
 
-async def test_reconnect_retries_authentication_failure_after_valid_initial_setup() -> None:
+async def test_reconnect_requests_reauth_after_valid_initial_setup() -> None:
     hass = MagicMock()
-    hass.async_create_task.side_effect = lambda coro, **_kwargs: asyncio.create_task(coro)
+    auth_failure = MagicMock()
     manager = SesameConnectionManager(
         hass,
         "AA:BB:CC:DD:EE:FF",
         SECRET,
         name="SESAME reconnect auth test",
         status_callback=MagicMock(),
+        authentication_failure_callback=auth_failure,
         idle_disconnect_timeout=None,
         reconnect_delays=(0.0,),
     )
-    status = MechStatus.from_bytes(struct.pack("<HhhB", 5500, -32768, 100, 0x12))
-    settings = MechSettings(100, -100, 0)
+    manager._ever_ready = True
 
     with (
         patch.object(
             manager,
-            "_async_ensure_connected",
-            AsyncMock(side_effect=[SesameAuthenticationError("transient"), None]),
-        ) as ensure,
-        patch.object(manager, "_async_read_state", AsyncMock(return_value=(status, settings))),
-        patch.object(manager, "_async_disconnect", AsyncMock()),
+            "_async_connect",
+            AsyncMock(side_effect=SesameAuthenticationError("rejected")),
+        ) as connect,
     ):
         await manager._async_reconnect()
+        manager.ensure_reconnect()
+        manager.on_matching_advertisement()
+        with pytest.raises(SesameAuthenticationError):
+            await manager.async_sync()
 
-    assert ensure.await_count == 2
+    connect.assert_awaited_once()
+    auth_failure.assert_called_once()
+    hass.async_create_task.assert_not_called()
+    assert manager.diagnostics["connection_state"] == "reauth_required"
 
 
 async def test_reconnect_exposes_attempts_and_last_error_for_diagnostics() -> None:

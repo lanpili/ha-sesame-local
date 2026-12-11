@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.8 — 2026-12-11
+
+- Restore event-driven state after a lock returns to Bluetooth range, including advertisements without a history hint. Apply bounded backoff to failed refreshes.
+- Verify local credentials before first setup and prompt for reauthentication after explicit credential rejection during operation.
+- Disable redundant Home Assistant polling for push-updated entities and skip unchanged snapshot notifications.
+- Declare Home Assistant 2026.7.2 as the minimum and add a compatibility job for 2026.12.2.
+
 ## 0.1.0-alpha.7 — 2026-07-23
 
 - Label local BLE lock and unlock actions as `Home Assistant` in the SESAME app history instead of leaving the actor unnamed.

@@ -56,6 +56,7 @@ class SesameConnectionManager:
         name: str,
         status_callback: Callable[[MechStatus, MechSettings | None], None],
         disconnect_callback: Callable[[], None] | None = None,
+        authentication_failure_callback: Callable[[], None] | None = None,
         auth_timeout: float = 10.0,
         command_timeout: float = 3.0,
         motion_timeout: float = 15.0,
@@ -68,6 +69,7 @@ class SesameConnectionManager:
         self._name = name
         self._status_callback = status_callback
         self._disconnect_callback = disconnect_callback
+        self._authentication_failure_callback = authentication_failure_callback
         self._auth_timeout = auth_timeout
         self._command_timeout = command_timeout
         self._motion_timeout = motion_timeout
@@ -90,6 +92,7 @@ class SesameConnectionManager:
         self._closed = False
         self._ready = False
         self._ever_ready = False
+        self._authentication_failed = False
         self._connection_state = "disconnected"
         self._total_reconnect_attempts = 0
         self._consecutive_reconnect_failures = 0
@@ -119,7 +122,7 @@ class SesameConnectionManager:
 
     def ensure_reconnect(self) -> None:
         """Repair a missed disconnect callback or a stopped reconnect task."""
-        if self._closed or self._idle_disconnect_timeout is not None:
+        if self._closed or self._authentication_failed or self._idle_disconnect_timeout is not None:
             return
         client = self._client
         if self._ready and client is not None and bool(client.is_connected):
@@ -183,6 +186,8 @@ class SesameConnectionManager:
 
     async def _async_ensure_connected(self) -> None:
         self._raise_if_closed()
+        if self._authentication_failed:
+            raise SesameAuthenticationError("Local credentials need to be replaced")
         client = self._client
         session = self._session
         if (
@@ -195,7 +200,15 @@ class SesameConnectionManager:
             return
         if client is not None or session is not None:
             await self._async_disconnect()
-        await self._async_connect()
+        try:
+            await self._async_connect()
+        except SesameAuthenticationError:
+            if self._ever_ready and not self._closed:
+                self._authentication_failed = True
+                self._last_error_type = SesameAuthenticationError.__name__
+                if self._authentication_failure_callback is not None:
+                    self._authentication_failure_callback()
+            raise
 
     async def _async_connect(self) -> None:
         self._raise_if_closed()
@@ -370,7 +383,12 @@ class SesameConnectionManager:
 
     async def _async_disconnect(self) -> None:
         self._ready = False
-        self._connection_state = "closed" if self._closed else "disconnected"
+        if self._closed:
+            self._connection_state = "closed"
+        elif self._authentication_failed:
+            self._connection_state = "reauth_required"
+        else:
+            self._connection_state = "disconnected"
         remove = self._remove_status_listener
         self._remove_status_listener = None
         if remove is not None:
@@ -426,7 +444,7 @@ class SesameConnectionManager:
             task.cancel()
 
     def _schedule_reconnect(self) -> None:
-        if self._closed or self._idle_disconnect_timeout is not None:
+        if self._closed or self._authentication_failed or self._idle_disconnect_timeout is not None:
             return
         task = self._reconnect_task
         if task is not None and not task.done():
@@ -453,7 +471,7 @@ class SesameConnectionManager:
                     finally:
                         self._advertisement_event.clear()
                 async with self._operation_lock:
-                    if self._closed:
+                    if self._closed or self._authentication_failed:
                         return
                     try:
                         self._total_reconnect_attempts += 1
@@ -462,6 +480,9 @@ class SesameConnectionManager:
                     except Exception as err:
                         self._consecutive_reconnect_failures += 1
                         self._last_error_type = type(err).__name__
+                        if isinstance(err, SesameAuthenticationError):
+                            await self._async_disconnect()
+                            return
                         if (
                             self._consecutive_reconnect_failures
                             & (self._consecutive_reconnect_failures - 1)

@@ -189,8 +189,11 @@ class SesameLocalConfigFlow(ConfigFlow, domain=DOMAIN):
                 else:
                     await self.async_set_unique_id(str(key.device_id))
                     self._abort_if_unique_id_configured()
-                    address = await async_validate_device(self.hass, key)
-                    if address is None:
+                    try:
+                        address = await async_validate_key(self.hass, key)
+                    except SesameAuthenticationError:
+                        errors["base"] = "invalid_auth"
+                    except SesameConnectionError:
                         errors["base"] = "cannot_find_device"
                     else:
                         return self.async_create_entry(

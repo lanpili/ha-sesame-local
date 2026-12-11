@@ -31,6 +31,7 @@ class SesameLowBatteryBinarySensor(BinarySensorEntity):
     """Use the device critical bit or a conservative estimated threshold."""
 
     _attr_has_entity_name = True
+    _attr_should_poll = False
     _attr_translation_key = "low_battery"
     _attr_device_class = BinarySensorDeviceClass.BATTERY
     _attr_entity_category = EntityCategory.DIAGNOSTIC
